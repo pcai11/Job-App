@@ -19,11 +19,15 @@ only when you ask for it.
 - **Automated job discovery from Greenhouse boards**: finds entry- to mid-level
   software jobs in the US that fit your preferences, skips duplicates, and saves
   them for you to review. Available from the CLI, the API, and the dashboard.
+- **A visible browser with its own saved login profile** (`open-browser`): you log
+  in to a job site by hand and the session is kept for next time. This is
+  groundwork only; see "Browser sessions" below.
 
-**Not implemented:** browser automation of any kind (Playwright is planned, not
-built), submitting or filling in applications, resume tailoring, cover letters,
-job sources other than Greenhouse, scheduled/background discovery, and editors
-for your profile and preferences in the web UI.
+**Not implemented:** automating the browser. Nothing detects or fills in
+application forms, uploads resumes, answers questions, or submits applications;
+the browser you open is entirely under your control. Also not built: resume
+tailoring, cover letters, job sources other than Greenhouse, scheduled/background
+discovery, and editors for your profile and preferences in the web UI.
 
 ## Architecture
 
@@ -45,6 +49,7 @@ for your profile and preferences in the web UI.
 | CLI | `src/main.py` | Typer/Rich commands, including `discover` |
 | HTTP API | `src/api/` | FastAPI app, routers, dependencies, schemas |
 | Discovery | `src/discovery/` | `filters.py` (pure rules), `greenhouse.py` (API client), `service.py` (orchestration), `runner.py` (wiring shared by CLI and API), `models.py` |
+| Browser | `src/browser/session.py` | Playwright persistent-profile browser: profile path safety, one-session lock, launch/shutdown. No page automation. |
 | Frontend | `frontend/` | React + TypeScript, Vite 6, Tailwind CSS v4, shadcn/ui, TanStack Query, React Router |
 
 SQLite keeps jobs and match history in separate tables (`jobs`,
@@ -84,6 +89,20 @@ If `npm install` fails in Git Bash with `ERR_INVALID_ARG_TYPE ... "file"
 argument ... undefined`, the `ComSpec` variable is empty: run
 `export ComSpec='C:\Windows\System32\cmd.exe'` first, or use PowerShell.
 
+### Browser (Playwright)
+
+The Python package is installed with the project dependencies (above). The browser
+it drives, Chromium, is a separate one-time download:
+
+```powershell
+python -m playwright install chromium
+```
+
+Run it with the virtual environment active. The download is large (about 740 MB on
+disk: Chromium, its headless shell and helpers) and is stored in Playwright's own
+cache (`%LOCALAPPDATA%\ms-playwright` on Windows), not in the project. It is only
+needed to launch the browser; the test suite never needs it.
+
 ### Environment variables
 
 Copy `.env.example` to `.env` for local settings. All are optional except the API
@@ -98,6 +117,7 @@ key if you want AI scoring. Real environment variables take precedence over
 | `JOB_AGENT_PROFILE` | `config/profile.json` | Candidate profile |
 | `JOB_AGENT_PREFERENCES` | `config/preferences.json` | Job preferences and score weights |
 | `JOB_AGENT_DISCOVERY` | `config/discovery.json` | Greenhouse boards for discovery |
+| `JOB_AGENT_BROWSER_PROFILE` | `data/browser-profile` | Folder for the dedicated browser profile (`open-browser`) |
 | `JOB_AGENT_ALLOWED_HOSTS` | `localhost,127.0.0.1` | API only; accepted `Host` headers (see the API security notes) |
 
 Never commit `.env` or paste an API key into source files.
@@ -224,7 +244,15 @@ python -m src.main discover --dry-run                 # preview, saves nothing
 python -m src.main discover --dry-run --board figma   # preview one board
 python -m src.main discover                           # run and SAVE matching jobs
 python -m src.main discover --board figma             # one board, saving
+
+python -m src.main open-browser                       # visible browser, saved login profile
+python -m src.main open-browser https://www.linkedin.com/login   # open a page first
 ```
+
+`open-browser [URL]` opens a visible Chromium window (see "Browser sessions" below).
+The optional URL must be an `http://` or `https://` address (a bare `example.com` is
+treated as `https://example.com`). Close the window, or press Ctrl+C in the
+terminal, to finish.
 
 `add-job` needs `--description` or `--description-file`, and duplicate URLs are
 rejected. Moving a job to `APPLIED` records today's date unless you pass an
@@ -281,6 +309,49 @@ jobs you already have are skipped.
 - **Dismiss** one by setting it to `WITHDRAWN`. For jobs found by discovery,
   `WITHDRAWN` is used to mean "dismissed"; there is no separate dismissed status.
   Dismissing (instead of deleting) stops the job from being discovered again.
+
+## Browser sessions (manual login)
+
+`open-browser` launches a **visible** Chromium window that uses a dedicated,
+persistent profile owned by this project. You log in to a job site yourself; the
+login is stored in that profile, so it is still there the next time you open the
+browser. This is groundwork for a future milestone. **Nothing is automated yet:**
+the command does not detect or fill in forms, upload files, answer questions, or
+submit anything, and it does not try to get around CAPTCHAs or any other site
+restriction. Submitting an application will always require your explicit approval
+when that is built.
+
+Install and launch (PowerShell, from the project folder):
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"            # installs the Playwright package
+python -m playwright install chromium        # one-time browser download
+python -m src.main open-browser              # opens the browser
+```
+
+Then log in to whatever site you want, by hand, and close the window when you are
+finished. Run the command again later and you will still be logged in.
+
+- **Where the profile is stored:** `data/browser-profile/`, relative to the folder you
+  run the command from (run it from the project folder), or the folder named by
+  `JOB_AGENT_BROWSER_PROFILE`. The folder is created automatically. A small lock
+  file, `data/browser-profile.lock`, sits beside it.
+- **It never uses your everyday browser.** It launches Playwright's own Chromium,
+  not your installed Chrome or Edge, and refuses a profile folder that is, is inside,
+  or contains a Chrome, Edge, Chromium, Brave, Vivaldi or Opera data folder.
+- **One session at a time.** A second `open-browser` on the same profile is refused
+  until the first window is closed. The lock is released automatically if a session
+  crashes.
+- **What persists.** Cookies with an expiry date, which most "keep me signed in"
+  logins use, were verified to survive closing and reopening. Session-only cookies
+  were verified **not** to, so a site that relies on them will ask you to log in
+  again. Some sites (for example Google sign-in) may refuse logins from an
+  automation-controlled browser; the tool does not work around that.
+- **Resetting.** To forget every saved login, close the browser and delete
+  `data/browser-profile/`.
+- The profile holds your cookies and login tokens. It is ignored by Git; never
+  commit, share, or copy it.
 
 ## HTTP API
 
@@ -392,10 +463,13 @@ whole list.
   it, so a dry run never creates, upgrades or modifies `data/jobs.db`, while
   still detecting jobs you already have.
 - **Do not commit `.env`, `config/profile.json`, `config/preferences.json`,
-  `config/discovery.json`, `config/*.bak`, or anything in `data/`.** They are
-  listed in `.gitignore`; the `*.example.json` templates are safe to share. If you
-  put this folder under Git, run `git status` before the first commit to confirm
-  none of them is staged.
+  `config/discovery.json`, `config/*.bak`, the browser profile
+  (`data/browser-profile/`), or anything in `data/`.** They are listed in
+  `.gitignore`; the `*.example.json` templates are safe to share. Before your first
+  commit, run `git status` to confirm none of them is staged. The browser profile
+  contains login cookies and tokens, so treat it like a password.
+- The browser uses its own profile and never your regular Chrome or Edge profile.
+  You log in yourself; the application never types credentials or fills anything in.
 - Scoring sends your profile, preferences and the job description to the OpenAI
   API. Discovery sends nothing about you anywhere: it only requests public job
   data from Greenhouse. Profile, job data and the database are stored locally in
@@ -407,15 +481,17 @@ whole list.
 ## Tests
 
 ```powershell
-python -m pytest -q            # 471 tests
+python -m pytest -q            # 562 tests
 cd frontend; npm run typecheck; npm run lint; npm run build
 ```
 
-Python tests use temporary databases and configuration, a fake matcher, and a fake
-Greenhouse served over `httpx.MockTransport`. `tests/conftest.py` disables `.env`
+Python tests use temporary databases and configuration, a fake matcher, a fake
+Greenhouse served over `httpx.MockTransport`, and a fake Playwright. `tests/conftest.py` disables `.env`
 loading, redirects every `JOB_AGENT_*` path to a temp directory, removes OpenAI
-settings, blocks real network requests, and makes any attempt to open the real
-`data/jobs.db` or your private config files fail the test. There is no frontend
+settings, blocks real network requests, refuses to start a real browser or use the
+real `data/browser-profile`, and makes any attempt to open the real
+`data/jobs.db` or your private config files fail the test. The tests never need
+Chromium to be installed. There is no frontend
 test framework yet; the frontend is checked with the type checker, ESLint and the
 build.
 
@@ -445,10 +521,15 @@ build.
   automated frontend tests. The application date cannot be edited in the UI.
 - AI scores and evidence can be incomplete or wrong; verify them. The database and
   configuration are unencrypted local files.
+- **The browser is groundwork only.** It does not automate anything. Saved logins
+  depend on the site using persistent (expiring) cookies, and some sites block
+  automation-controlled browsers. The headed (visible) window was not launched during
+  development; the same code path was verified headless against a real Chromium.
 
 ## Roadmap
 
-Recommended next milestone: **assisted application filling with Playwright**,
+Browser milestone 9.1 (this infrastructure) is done. Recommended next step:
+**assisted application filling with Playwright**,
 starting with Greenhouse application forms. The browser would open a shortlisted
 job, pre-fill fields from your approved profile answers, and stop for you to
 review and submit yourself; it would never submit on its own. Smaller follow-ups:

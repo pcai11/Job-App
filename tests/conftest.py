@@ -43,6 +43,7 @@ def _isolated_environment(directory: Path) -> dict[str, str]:
         "JOB_AGENT_PROFILE": str(directory / "profile.json"),
         "JOB_AGENT_PREFERENCES": str(directory / "preferences.json"),
         "JOB_AGENT_DISCOVERY": str(directory / "discovery.json"),
+        "JOB_AGENT_BROWSER_PROFILE": str(directory / "browser-profile"),
     }
 
 
@@ -106,3 +107,22 @@ def block_real_network(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError(f"Test attempted a real network request: {request.method} {request.url}")
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
+
+
+@pytest.fixture(autouse=True)
+def block_real_browser(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may start a real browser or use the project's real browser profile."""
+    import src.browser.session as browser_session
+
+    def refuse_browser() -> None:
+        raise AssertionError("Test attempted to start a real browser (Playwright)")
+
+    original_prepare = browser_session.prepare_profile_dir
+    real_profile = (ROOT / "data" / "browser-profile").resolve()
+
+    def guarded_prepare(profile_dir: Path) -> Path:
+        _forbid_private_path(profile_dir, "browser profile", {real_profile})
+        return original_prepare(profile_dir)
+
+    monkeypatch.setattr(browser_session, "_default_playwright_starter", refuse_browser)
+    monkeypatch.setattr(browser_session, "prepare_profile_dir", guarded_prepare)

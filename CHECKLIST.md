@@ -57,9 +57,30 @@ Legend: `[x]` implemented and verified as described under "Verification";
 - [x] **Step 7 — Frontend:** Discover Jobs dialog (dry run on by default, separate confirmation before saving, loading state, results with counters/errors/warnings and links to saved jobs), "Discovered" badge, "Needs review" filter in the URL, regenerated API types.
 - [x] **Step 8 — Documentation and final verification:** README rewritten; this checklist updated.
 
+## Phase 4 — Browser automation (Playwright)
+
+### 9.1 — Setup and persistent browser session (implemented)
+
+- [x] `playwright` added to `pyproject.toml` and `requirements.txt`; Chromium installed separately with `python -m playwright install chromium` (documented; never needed by the test suite).
+- [x] `src/browser/session.py`: persistent-context launch (visible/headed by default) in a dedicated profile folder, `data/browser-profile/` (or `JOB_AGENT_BROWSER_PROFILE`), created automatically.
+- [x] Safety: bundled Chromium only (never an installed Chrome/Edge, no `channel`); refuses any profile path that is, is inside, or contains a regular Chrome/Edge/Chromium/Brave/Vivaldi/Opera data folder; only `http(s)` start URLs.
+- [x] One session per profile: an operating-system lock beside the profile folder (released automatically if the process dies); clean shutdown of context, Playwright and lock, even after errors.
+- [x] CLI: `python -m src.main open-browser [URL]`; clear one-line errors for a missing package, missing Chromium, a profile in use, an unsafe profile path, and a bad URL.
+- [x] `data/browser-profile/` and its lock file in `.gitignore`; `JOB_AGENT_BROWSER_PROFILE` in `.env.example`.
+- [x] Tests with a fake Playwright (91 tests); the suite blocks real browser starts and the real profile folder.
+- [x] README documentation: install, Chromium setup, launch, profile location, manual login, what persists.
+
+### Not started (each needs its own milestone; submission always needs explicit human approval)
+
+- [ ] Application form detection.
+- [ ] Automatic form filling from approved profile answers.
+- [ ] Resume upload.
+- [ ] Custom application-question answering.
+- [ ] Application submission (human approval gate required).
+
 ## Remaining work (not implemented)
 
-- [ ] **Browser automation (Playwright):** nothing exists. Recommended first scope: assisted filling of Greenhouse application forms that stops for human review and never submits on its own.
+- [ ] **Application automation on top of the browser:** see Phase 4 "Not started". Recommended first scope: assisted filling of Greenhouse application forms that stops for human review and never submits on its own.
 - [ ] Discovery sources other than Greenhouse (for example Lever or Ashby, which expose similar public APIs).
 - [ ] Discovery quality: tighter title matching (false positives such as "Support Engineer, Infrastructure"), a recency cutoff, remembering jobs already rejected or dismissed so they are not re-fetched or rediscovered after deletion.
 - [ ] Long discovery runs: run per board or in the background with progress instead of one synchronous request.
@@ -70,25 +91,27 @@ Legend: `[x]` implemented and verified as described under "Verification";
 - [ ] Route-level code splitting (the JS bundle is about 588 kB, 185 kB gzipped; Vite warns above 500 kB).
 - [ ] Resume tailoring and cover-letter drafts (not started; AI scoring is unchanged since Phase 1).
 
-## Verification (last run: 2026-11-12)
+## Verification (Python suite re-run for Step 9.1; frontend checks last run in Step 8, frontend untouched since)
 
 Automated, run after the last code change:
 
 | Check | Result |
 |---|---|
-| `python -m pytest -q` | **471 passed** |
-| `npm run typecheck` | passed (exit 0) |
-| `npm run lint` | passed (exit 0, no warnings) |
-| `npm run build` | passed (2282 modules; JS 588 kB, 185 kB gzipped) |
-| API contract vs committed `schema.d.ts` | identical, so `npm run gen:api` was not needed |
-| Real `data/jobs.db`, `config/profile.json`, `config/preferences.json`, `.env` | byte-identical to the baseline taken before the web UI work; the real database still has its original 13 `jobs` columns (the discovery migration has not been applied to it) and 2 jobs, 0 matches |
-| Real discovery save against `data/jobs.db` | none was run |
+| `python -m pytest -q` | **562 passed** (471 before Step 9.1, plus 91 new) |
+| `npm run typecheck` / `npm run lint` / `npm run build` | passed in Step 8 (exit 0; 2282 modules; JS 588 kB, 185 kB gzipped); no frontend files changed in Step 9.1 |
+| API contract vs committed `schema.d.ts` | identical in Step 8; no API changes in Step 9.1 |
+| Real `config/profile.json`, `config/preferences.json`, `.env` | byte-identical to the baseline taken before the web UI work |
+| Real `data/jobs.db` | **changed outside the development work.** It matched the baseline at the end of Step 8 (13 `jobs` columns, 2 jobs). It was next written on 2026-11-12 at 01:27, after the v1 commit and before Step 9.1 began at about 18:30; it now has 16 columns (the discovery migration has been applied), 119 jobs of which 117 have a discovery source, and 0 matches, which is what a real discovery run produces. Step 9.1 did not touch it: its modification time is unchanged by this step's test runs. |
+| Real discovery save against `data/jobs.db` by the development work | none was run; the real database's discovery rows came from a run made outside it |
+| Browser profile ignored by Git | `git check-ignore -v` matches `data/browser-profile/` and `data/browser-profile.lock` by their own explicit rules |
+| Real browser, headless, temp profile and temp Chromium download (not part of the suite) | missing-Chromium error maps to the install message; profile folder created automatically; second session refused while the first is open; cookie with an expiry persisted across close and reopen, session-only cookie did not; clean shutdown with 0 leftover processes; profile reusable afterwards |
 
-Python tests by area: API 75 (jobs and config 31, discovery 44), CLI 42 (existing
-10, `discover` 32), discovery filters 159, Greenhouse client 125, discovery
-service 28, storage 27 (storage 12, migration and discovered-job persistence 15),
-isolation 6, profile 5, matcher 4. All use temporary databases and configuration,
-fakes for OpenAI and Greenhouse, and blocked real network access.
+Python tests by area: API 75 (jobs and config 31, discovery 44), CLI 58 (existing
+10, `discover` 32, `open-browser` 16), browser session 75, discovery filters 159,
+Greenhouse client 125, discovery service 28, storage 27 (storage 12, migration and
+discovered-job persistence 15), isolation 6, profile 5, matcher 4. All use
+temporary databases and configuration, fakes for OpenAI, Greenhouse and Playwright,
+and blocked real network access and real browser starts.
 
 Manual, in a real browser against a **temporary** database and temporary config
 (real files never referenced). These were performed while the Jobs/Job Detail pages
@@ -111,7 +134,11 @@ Detail page and the Discover dialog at narrow widths; the 820 px tablet layout; 
 and Job Detail error states with the backend stopped; the 409 "run already in
 progress" message in the dashboard; loading skeletons; keyboard-only operation and
 screen-reader behaviour beyond the accessibility tree; discovery runs over all 18
-starter boards at once (single boards were run live).
+starter boards at once (single boards were run live). For the browser: the
+**headed (visible) window was never launched** during development, only the same
+code path headless; manually logging in to a real site and reopening was not
+tried; and Edge/Chrome profile refusal was tested with fake paths, not by
+pointing at a real profile.
 
 Known gaps: no frontend automated tests; no pagination (the full list is loaded and
 filtered in the browser); the application date cannot be edited from the UI;

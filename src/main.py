@@ -16,6 +16,14 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from src.browser.session import (
+    BrowserError,
+    BrowserNavigationError,
+    BrowserSession,
+    BrowserSettings,
+    InvalidStartURLError,
+    normalize_start_url,
+)
 from src.discovery.greenhouse import GreenhouseClient
 from src.discovery.runner import MissingDiscoveryConfigError, resolve_boards, run_discovery
 from src.discovery.service import DiscoverySummary
@@ -486,6 +494,43 @@ def discover(
     _render_discovery(summary)
     if summary.boards_attempted and not summary.boards_succeeded:
         raise typer.Exit(1)  # nothing could be checked at all
+
+
+@app.command("open-browser")
+def open_browser(
+    url: str | None = typer.Argument(
+        None, help="Optional web address to open first, e.g. https://www.linkedin.com/login"
+    ),
+) -> None:
+    """Open a visible browser with the job agent's own persistent profile.
+
+    Log in to any site yourself; the session is saved in the profile and reused next time. Nothing is filled in, uploaded, or submitted for you.
+    """
+    try:
+        start_url = normalize_start_url(url)
+        settings = BrowserSettings.from_environment()
+    except (InvalidStartURLError, BrowserError) as exc:
+        _abort(str(exc))
+
+    console.print(Text(f"Browser profile: {settings.profile_dir}"), soft_wrap=True)
+    console.print(
+        "A browser window will open. Log in to any site yourself: your logins are saved "
+        "in this profile and reused next time. Nothing is filled in or submitted for you."
+    )
+    console.print("Close the browser window when you are done (or press Ctrl+C here).")
+
+    try:
+        with BrowserSession(settings) as session:
+            try:
+                session.open(start_url)
+            except BrowserNavigationError as exc:
+                console.print(Text(f"Warning: {exc}"), style="yellow", soft_wrap=True)
+            session.wait_until_closed()
+    except KeyboardInterrupt:
+        console.print("Closing the browser...")
+    except BrowserError as exc:
+        _abort(str(exc))
+    console.print("Browser closed. Your session is saved in the profile.")
 
 
 if __name__ == "__main__":

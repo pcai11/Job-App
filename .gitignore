@@ -8,6 +8,9 @@ config/preferences.json
 config/discovery.json
 data/*
 !data/.gitkeep
+# Dedicated Playwright browser profile and its lock: cookies and logins, never commit
+data/browser-profile/
+data/browser-profile.lock
 config/*.bak
 config/*.tmp
 resume/
