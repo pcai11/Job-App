@@ -1,0 +1,21 @@
+{
+  "job_titles": [],
+  "locations": [],
+  "work_arrangements": [],
+  "minimum_salary": null,
+  "salary_currency": "USD",
+  "preferred_technologies": [],
+  "preferred_companies": [],
+  "excluded_companies": [],
+  "seniority": [],
+  "exclusion_criteria": [],
+  "scoring": {
+    "required_qualifications_weight": 0.4,
+    "skills_weight": 0.25,
+    "experience_weight": 0.25,
+    "preferences_weight": 0.1,
+    "strong_match_threshold": 8.0,
+    "match_threshold": 6.0,
+    "maybe_threshold": 4.0
+  }
+}

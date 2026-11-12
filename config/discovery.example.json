@@ -1,0 +1,24 @@
+{
+  "greenhouse": {
+    "boards": [
+      "stripe",
+      "figma",
+      "gitlab",
+      "coinbase",
+      "robinhood",
+      "reddit",
+      "pinterest",
+      "lyft",
+      "instacart",
+      "twilio",
+      "okta",
+      "mongodb",
+      "elastic",
+      "asana",
+      "duolingo",
+      "databricks",
+      "vercel",
+      "brex"
+    ]
+  }
+}
