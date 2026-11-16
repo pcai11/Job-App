@@ -70,6 +70,19 @@ Legend: `[x]` implemented and verified as described under "Verification";
 - [x] Tests with a fake Playwright (91 tests); the suite blocks real browser starts and the real profile folder.
 - [x] README documentation: install, Chromium setup, launch, profile location, manual login, what persists.
 
+### 9.2 — Open Application from the Job Detail page (implemented; opens pages only)
+
+- [x] `POST /api/jobs/{id}/open-application` (`src/api/routers/application.py`): opens the job's URL in the visible persistent-profile browser; changes nothing in the job; returns `{url, warning}`.
+- [x] `src/browser/manager.py` `BrowserManager`: one dedicated worker thread owns the Playwright session (sync Playwright is thread-bound); the route is a plain `def`, so it runs in FastAPI's thread pool and never blocks the event loop; requests are queued with a timeout.
+- [x] Reuses the 9.1 profile, safety checks and lock; always headed; one browser for the API process, a new tab per click (a tab in use is never replaced); no unmanaged process: closed on API shutdown (lifespan) and at interpreter exit.
+- [x] User closes the window: next click starts a fresh browser once (a repeat failure is reported); an idle check releases the profile lock within about 2 s so `open-browser` works again. A page that fails to load is a `200` with a warning, not an error.
+- [x] Missing/blank URL → 422 with a clear message; unusable URL (`javascript:`, `file:`, `ftp:`, credentials, bad port) → 422; bare `example.com/x` opened as `https://`. Browser failures map to their own statuses: 409 profile in use, 503 Chromium/Playwright missing, 422 unsafe profile folder, 500 launch failure (short message).
+- [x] `Origin` check on this POST: another website cannot make the server open a window (403); allowed origins kept in step with the CORS list by a test.
+- [x] Dashboard: "Open Application" button (disabled with the reason when there is no usable URL, pending state, success/warning/error messages with the server's text). `schema.d.ts` regenerated with `npm run gen:api`, not hand-edited.
+- [x] Tests (61 new): `tests/test_browser_manager.py` (23), `tests/api/test_open_application_api.py` (38), shared `tests/fake_playwright.py`; mutation-checked (16 deliberate breaks, all caught).
+- [x] README: Open Application behaviour, endpoint, error statuses, `Origin` check, limitations.
+- [ ] Not done in 9.2 (by design): form detection, filling, uploads, answers, submission, CAPTCHA handling, attaching to a browser the user started by hand.
+
 ### Not started (each needs its own milestone; submission always needs explicit human approval)
 
 - [ ] Application form detection.
@@ -91,13 +104,29 @@ Legend: `[x]` implemented and verified as described under "Verification";
 - [ ] Route-level code splitting (the JS bundle is about 588 kB, 185 kB gzipped; Vite warns above 500 kB).
 - [ ] Resume tailoring and cover-letter drafts (not started; AI scoring is unchanged since Phase 1).
 
-## Verification (Python suite re-run for Step 9.1; frontend checks last run in Step 8, frontend untouched since)
+## Verification (Step 9.2: Python suite and frontend checks re-run)
 
 Automated, run after the last code change:
 
 | Check | Result |
 |---|---|
-| `python -m pytest -q` | **562 passed** (471 before Step 9.1, plus 91 new) |
+| `python -m pytest -q` | **623 passed** (562 before Step 9.2, plus 61 new) |
+| `npm run typecheck` / `npm run lint` / `npm run build` | all passed (exit 0; build prints Vite's existing >500 kB chunk warning) |
+| API contract vs committed `schema.d.ts` | regenerated with `npm run gen:api` against a temporary-database server; the diff is purely additive (the new endpoint and `OpenApplicationResponse`) |
+| Real `config/profile.json`, `config/preferences.json`, `.env`, `data/jobs.db` | SHA-256 identical to the baseline taken before Step 9.2; `jobs.db` modification time unchanged (2026-11-12 01:27:47) |
+| Real `data/browser-profile` | file listing unchanged; tests assert no browser start and no profile access |
+| Mutation checks | 16 deliberate breaks (forced headless, no lock release on idle, idle check discarding a live browser, treating `ERR_CONNECTION_CLOSED` as a closed browser, no retry, closed window not discarded, no cleanup when the worker stops, navigation failure raising, page load awaited fully, tab never brought to front, `Origin` check skipped, blank-URL check skipped, URL validation skipped, in-use mapped to 500, shutdown hook removed, route made `async`) each failed at least one test; two first attempts that could not change behaviour were replaced with real breaks; sources restored byte-identical |
+| Real Chromium, **headless**, temporary profile, local test server (not part of the suite) | the manager opened two tabs on one worker thread; lock held while open; an unreachable page returned a warning; closing the window freed the lock and the next click started a new browser; `close()` freed the lock; 0 leftover processes; the real profile was untouched |
+| Dashboard in a real (headless) browser against a fake-browser backend on a temporary database | button enabled/disabled correctly (no URL, `ftp://` URL), "Opening…" pending state, success message, page-load warning, and the 409 error message shown; button re-enabled after an error |
+| Not verified | the **headed** (visible) window opened from the dashboard was not launched during development; see the manual steps in the Step 9.2 report |
+
+The Step 9.1 and earlier rows below are kept for history.
+
+### Earlier verification (Step 9.1; frontend checks last run in Step 8 at that time)
+
+| Check | Result |
+|---|---|
+| `python -m pytest -q` | 562 passed in Step 9.1 (471 before it, plus 91 new) |
 | `npm run typecheck` / `npm run lint` / `npm run build` | passed in Step 8 (exit 0; 2282 modules; JS 588 kB, 185 kB gzipped); no frontend files changed in Step 9.1 |
 | API contract vs committed `schema.d.ts` | identical in Step 8; no API changes in Step 9.1 |
 | Real `config/profile.json`, `config/preferences.json`, `.env` | byte-identical to the baseline taken before the web UI work |
@@ -106,8 +135,8 @@ Automated, run after the last code change:
 | Browser profile ignored by Git | `git check-ignore -v` matches `data/browser-profile/` and `data/browser-profile.lock` by their own explicit rules |
 | Real browser, headless, temp profile and temp Chromium download (not part of the suite) | missing-Chromium error maps to the install message; profile folder created automatically; second session refused while the first is open; cookie with an expiry persisted across close and reopen, session-only cookie did not; clean shutdown with 0 leftover processes; profile reusable afterwards |
 
-Python tests by area: API 75 (jobs and config 31, discovery 44), CLI 58 (existing
-10, `discover` 32, `open-browser` 16), browser session 75, discovery filters 159,
+Python tests by area (as of Step 9.2): API 113 (jobs and config 31, discovery 44, open-application 38), CLI 58 (existing
+10, `discover` 32, `open-browser` 16), browser session 75, browser manager 23, discovery filters 159,
 Greenhouse client 125, discovery service 28, storage 27 (storage 12, migration and
 discovered-job persistence 15), isolation 6, profile 5, matcher 4. All use
 temporary databases and configuration, fakes for OpenAI, Greenhouse and Playwright,

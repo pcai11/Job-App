@@ -110,6 +110,11 @@ export function useRunMatch() {
   })
 }
 
+/** Opens a job's application page in the browser window. The job itself is unchanged. */
+export function useOpenApplication() {
+  return useMutation({ mutationFn: (id: number) => api.openApplication(id) })
+}
+
 /**
  * Runs job discovery. A dry run saves nothing, so only a real run refreshes the
  * job list and dashboard (the new jobs show up without a manual reload).

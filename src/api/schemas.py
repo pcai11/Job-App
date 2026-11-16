@@ -95,3 +95,10 @@ class DiscoveryRunResponse(StrictModel):
     #: Board- and job-level failures. They do not make the request fail.
     errors: list[str]
     warnings: list[str]
+
+
+class OpenApplicationResponse(StrictModel):
+    #: The address that was opened in the browser window.
+    url: str
+    #: Set when the browser opened but the page failed to load (e.g. the site is down).
+    warning: str | None = None

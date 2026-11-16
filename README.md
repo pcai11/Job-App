@@ -19,13 +19,14 @@ only when you ask for it.
 - **Automated job discovery from Greenhouse boards**: finds entry- to mid-level
   software jobs in the US that fit your preferences, skips duplicates, and saves
   them for you to review. Available from the CLI, the API, and the dashboard.
-- **A visible browser with its own saved login profile** (`open-browser`): you log
-  in to a job site by hand and the session is kept for next time. This is
-  groundwork only; see "Browser sessions" below.
+- **A visible browser with its own saved login profile**: you log in to a job site
+  by hand and the session is kept for next time. Start it with `open-browser`, or
+  click **Open Application** on a job in the dashboard to open that job's posting
+  in it. See "Browser sessions" below.
 
-**Not implemented:** automating the browser. Nothing detects or fills in
-application forms, uploads resumes, answers questions, or submits applications;
-the browser you open is entirely under your control. Also not built: resume
+**Not implemented:** automating the browser beyond opening a page. Nothing detects
+or fills in application forms, uploads resumes, answers questions, or submits
+applications; the browser you open is entirely under your control. Also not built: resume
 tailoring, cover letters, job sources other than Greenhouse, scheduled/background
 discovery, and editors for your profile and preferences in the web UI.
 
@@ -353,6 +354,37 @@ finished. Run the command again later and you will still be logged in.
 - The profile holds your cookies and login tokens. It is ignored by Git; never
   commit, share, or copy it.
 
+### Open Application (from the dashboard)
+
+On a job's detail page, **Open Application** opens that job's URL in this same
+visible browser, so the logins you saved are already there. Run the API
+(`python -m src.api`) and the dashboard as usual; the first click starts the
+browser and later clicks open new tabs in it. It only **opens the page**: nothing
+is filled in, uploaded, answered, or submitted, and the job's status and score are
+not changed.
+
+- **One browser per API process.** The API owns a single browser window. Every click
+  reuses it (a new tab each time; a tab you are working in is never replaced). If
+  you close the window, the next click starts a fresh one, and within about two
+  seconds the profile is released again so `open-browser` works.
+- **While the dashboard's browser is open, `open-browser` is refused** with a message
+  saying the profile is in use (and vice versa: Open Application returns a 409 with
+  the same explanation if `open-browser` has it). Close the window you do not need.
+- **Stopping the API closes the browser** it opened, so no window or process is left
+  behind and the profile lock is freed.
+- **The window is always visible**, even if a headless setting is configured.
+- **A job without a usable URL** has the button disabled with the reason shown
+  (no URL, or not an `http(s)` address). A bare address such as `example.com/jobs/1`
+  is opened as `https://...`. `javascript:`, `file:`, `ftp:`, other schemes and
+  addresses containing a username or password are refused.
+- **If the page cannot load** (site down, bad DNS) the browser still opens and the
+  dashboard shows a warning with the reason. If Chromium is not installed the
+  dashboard tells you to run `python -m playwright install chromium`.
+- **Other websites cannot trigger it.** A request carrying an `Origin` header other
+  than the local dashboard (`http://localhost:5173`, `http://127.0.0.1:5173`, or the
+  API's own address) is rejected with 403, so a web page you visit cannot make your
+  computer open windows. Scripts without an `Origin` header (curl) still work.
+
 ## HTTP API
 
 The FastAPI app in `src/api/` serves the same storage and services as the CLI
@@ -365,13 +397,17 @@ and shares `data/jobs.db` with it.
 | `GET, PATCH, DELETE /api/jobs/{id}` | Read, edit, delete |
 | `PUT /api/jobs/{id}/status` | Change application status |
 | `POST /api/jobs/{id}/match`, `GET /api/jobs/{id}/matches` | Run and list AI matches |
+| `POST /api/jobs/{id}/open-application` | Open the job's URL in the visible browser (no body; changes nothing) |
 | `GET, PUT /api/profile`, `GET, PUT /api/preferences` | Read and replace configuration |
 | `POST /api/discovery/run` | Run job discovery |
 
 Errors are JSON `{"detail": "..."}`: 404 not found, 409 conflict (duplicate URL,
-or a discovery run already in progress), 422 invalid input or configuration, 502
-AI provider failure, 503 missing `OPENAI_API_KEY`, and 500 for anything
-unexpected (details go to the server log, not the response).
+a discovery run already in progress, or the browser profile in use), 422 invalid
+input or configuration (including a job URL that cannot be opened), 403 a request
+from another website to open the browser, 502 AI provider failure, 503 missing
+`OPENAI_API_KEY` or Playwright/Chromium not installed, and 500 for anything
+unexpected (details go to the server log, not the response; a browser launch
+failure returns its short summary).
 
 ### Discovery endpoint
 
@@ -415,7 +451,9 @@ details, so it is built to be reachable only from your own computer:
   (a defence against DNS rebinding). Change this with `JOB_AGENT_ALLOWED_HOSTS`
   only if you understand the risk.
 - CORS allows only the local Vite dev server (`http://localhost:5173` and
-  `http://127.0.0.1:5173`).
+  `http://127.0.0.1:5173`). `POST /api/jobs/{id}/open-application`, which opens a
+  window on your desktop, additionally rejects any other `Origin` (CORS does not
+  stop a simple cross-site POST from being sent, so this is checked explicitly).
 - `PUT /api/profile` and `/api/preferences` replace the whole file and keep the
   previous version as `config/*.json.bak`. Those backups contain personal data
   and are ignored by Git.
@@ -425,7 +463,7 @@ details, so it is built to be reachable only from your own computer:
 Pages: **Overview** (headline numbers, pipeline, recommendations, top and recent
 jobs), **Jobs** (table or cards, search, status/recommendation/needs-review
 filters, sorting, add/edit/delete), and **Job detail** (`/jobs/:id`: status,
-description, Run match, AI analysis, match history). Profile and Settings show a
+description, Run match, Open Application, AI analysis, match history). Profile and Settings show a
 "not built yet" placeholder. Filters and sort are kept in the URL, for example
 `?status=APPLIED&rec=MATCH&review=1&sort=score&dir=desc`. The Jobs page loads the
 full list once and filters it in the browser.
@@ -481,7 +519,7 @@ whole list.
 ## Tests
 
 ```powershell
-python -m pytest -q            # 562 tests
+python -m pytest -q            # 623 tests
 cd frontend; npm run typecheck; npm run lint; npm run build
 ```
 
@@ -521,14 +559,18 @@ build.
   automated frontend tests. The application date cannot be edited in the UI.
 - AI scores and evidence can be incomplete or wrong; verify them. The database and
   configuration are unencrypted local files.
-- **The browser is groundwork only.** It does not automate anything. Saved logins
+- **The browser only opens pages.** It does not automate anything else. Saved logins
   depend on the site using persistent (expiring) cookies, and some sites block
-  automation-controlled browsers. The headed (visible) window was not launched during
-  development; the same code path was verified headless against a real Chromium.
+  automation-controlled browsers. Open Application targets the one browser the API
+  process owns; it cannot attach to a browser you started yourself. The headed
+  (visible) window was not launched during development; the same code path,
+  including the dashboard's worker-thread model, was verified headless against a
+  real Chromium with a temporary profile.
 
 ## Roadmap
 
-Browser milestone 9.1 (this infrastructure) is done. Recommended next step:
+Browser milestones 9.1 (persistent browser session) and 9.2 (Open Application) are
+done. Recommended next step:
 **assisted application filling with Playwright**,
 starting with Greenhouse application forms. The browser would open a shortlisted
 job, pre-fill fields from your approved profile answers, and stop for you to

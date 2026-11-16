@@ -32,86 +32,10 @@ from src.browser.session import (
     resolve_profile_dir,
 )
 from src.browser.session import _default_playwright_starter as real_default_starter  # bound before conftest patches it
+from fake_playwright import Rig
 
 ROOT = Path(__file__).resolve().parents[1]
 
-
-# ------------------------------------------------------------------ fakes
-
-
-class FakePage:
-    def __init__(self, events: list[str], goto_error: Exception | None = None) -> None:
-        self.events, self.goto_error, self.visited = events, goto_error, []
-
-    def goto(self, url: str) -> None:
-        if self.goto_error:
-            raise self.goto_error
-        self.visited.append(url)
-
-
-class FakeContext:
-    def __init__(self, events: list[str], with_page: bool = True, goto_error: Exception | None = None,
-                 wait_error: Exception | None = None, close_error: Exception | None = None) -> None:  # fmt: skip
-        self.events, self.goto_error, self.wait_error, self.close_error = events, goto_error, wait_error, close_error
-        self.pages = [FakePage(events, goto_error)] if with_page else []
-        self.waited: list[tuple[str, float]] = []
-
-    def new_page(self) -> FakePage:
-        page = FakePage(self.events, self.goto_error)
-        self.pages.append(page)
-        return page
-
-    def wait_for_event(self, name: str, timeout: float = 30000) -> None:
-        self.waited.append((name, timeout))
-        if self.wait_error:
-            raise self.wait_error
-
-    def close(self) -> None:
-        self.events.append("context.close")
-        if self.close_error:
-            raise self.close_error
-
-
-class FakeChromium:
-    def __init__(self, owner: "FakePlaywright") -> None:
-        self.owner = owner
-
-    def launch_persistent_context(self, **kwargs: object) -> FakeContext:
-        self.owner.launches.append(kwargs)
-        self.owner.events.append("launch")
-        if self.owner.launch_error:
-            raise self.owner.launch_error
-        return self.owner.context
-
-
-class FakePlaywright:
-    def __init__(self, events: list[str], **context_options: object) -> None:
-        self.events = events
-        self.launches: list[dict] = []
-        self.launch_error: Exception | None = None
-        self.context = FakeContext(events, **context_options)  # type: ignore[arg-type]
-        self.chromium = FakeChromium(self)
-
-    def stop(self) -> None:
-        self.events.append("playwright.stop")
-
-
-class Rig:
-    """A session wired to a fake Playwright, with an ordered event log."""
-
-    def __init__(self, profile: Path, **context_options: object) -> None:
-        self.events: list[str] = []
-        self.playwright = FakePlaywright(self.events, **context_options)
-        self.starts = 0
-        self.settings = BrowserSettings(profile_dir=profile)
-
-    def starter(self) -> FakePlaywright:
-        self.starts += 1
-        self.events.append("start")
-        return self.playwright
-
-    def session(self, settings: BrowserSettings | None = None) -> BrowserSession:
-        return BrowserSession(settings or self.settings, starter=self.starter)
 
 
 @pytest.fixture
@@ -489,12 +413,14 @@ def test_the_test_suite_cannot_start_a_real_browser(profile: Path) -> None:
 
 def test_the_projects_real_browser_profile_cannot_be_used_by_tests() -> None:
     real = ROOT / "data" / "browser-profile"
+    existed_before = real.exists()  # it exists if you have run `open-browser` yourself
     rig = Rig(real)
 
     with pytest.raises(AssertionError, match="real browser profile"):
         rig.session().start()
 
-    assert not real.exists()
+    assert real.exists() == existed_before  # nothing was created or removed
+    assert rig.starts == 0  # and no browser was even started for it
 
 
 # ------------------------------------------------------------------ opening pages

@@ -10,6 +10,7 @@ import type {
   JobSummary,
   JobUpdate,
   MatchResult,
+  OpenApplicationResponse,
   Overview,
   StatusUpdate,
 } from './types'
@@ -116,6 +117,10 @@ export const api = {
 
   listMatches: (id: number) => request<MatchResult[]>(`/jobs/${id}/matches`),
   runMatch: (id: number) => request<MatchResult>(`/jobs/${id}/match`, { method: 'POST' }),
+
+  /** Opens the job's page in the server-side browser window. Changes nothing in the job. */
+  openApplication: (id: number) =>
+    request<OpenApplicationResponse>(`/jobs/${id}/open-application`, { method: 'POST' }),
 
   /** Always send `dry_run` explicitly; never rely on the server's default. */
   runDiscovery: (run: DiscoveryRunRequest) =>

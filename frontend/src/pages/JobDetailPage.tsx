@@ -19,6 +19,7 @@ import {
   useJob,
   useJobMatches,
   queryKeys,
+  useOpenApplication,
   useRunMatch,
   useUpdateStatus,
 } from '@/api/queries'
@@ -125,6 +126,7 @@ function JobDetail({ id }: { id: number }) {
   const health = useHealth()
   const updateStatus = useUpdateStatus()
   const runMatch = useRunMatch()
+  const openApplication = useOpenApplication()
   const deleteJob = useDeleteJob()
 
   const queryClient = useQueryClient()
@@ -176,6 +178,11 @@ function JobDetail({ id }: { id: number }) {
   // Prefer the chosen history entry; fall back to the match embedded in the job.
   const match = matchesQuery.data?.[selectedIndex] ?? job.latest_match ?? null
   const hasMatch = match !== null
+  // The server re-checks the address; this only avoids a pointless click.
+  const canOpenApplication = safeHttpUrl(job.url) !== null
+  const noApplicationUrlReason = job.url?.trim()
+    ? 'This job’s URL isn’t a web address that can be opened. Edit the job to fix it.'
+    : 'This job has no application URL. Edit the job to add one.'
 
   const handleRunMatch = () =>
     runMatch.mutate(id, { onSuccess: () => setSelectedIndex(0) })
@@ -212,6 +219,19 @@ function JobDetail({ id }: { id: number }) {
               )}
               {runMatch.isPending ? 'Running match…' : hasMatch ? 'Re-run match' : 'Run match'}
             </Button>
+            <Button
+              variant="outline"
+              onClick={() => openApplication.mutate(id)}
+              disabled={!canOpenApplication || openApplication.isPending}
+              title={canOpenApplication ? undefined : noApplicationUrlReason}
+            >
+              {openApplication.isPending ? (
+                <LoaderCircle className="animate-spin" data-icon="inline-start" />
+              ) : (
+                <ExternalLink data-icon="inline-start" />
+              )}
+              {openApplication.isPending ? 'Opening…' : 'Open Application'}
+            </Button>
             <Button variant="outline" onClick={() => setEditOpen(true)}>
               <Pencil data-icon="inline-start" />
               Edit
@@ -246,6 +266,27 @@ function JobDetail({ id }: { id: number }) {
       {runMatch.isPending && (
         <p role="status" className="text-sm text-muted-foreground">
           Asking the AI to compare this posting with your profile. This can take several seconds.
+        </p>
+      )}
+      {!canOpenApplication && (
+        <p className="text-sm text-muted-foreground">{noApplicationUrlReason}</p>
+      )}
+      {openApplication.isError && (
+        <Alert variant="destructive">
+          <AlertTitle>Couldn’t open the application</AlertTitle>
+          <AlertDescription>{openApplication.error.message}</AlertDescription>
+        </Alert>
+      )}
+      {openApplication.isSuccess && openApplication.data.warning && (
+        <Alert>
+          <AlertTitle>The browser opened, but the page didn’t load</AlertTitle>
+          <AlertDescription>{openApplication.data.warning}</AlertDescription>
+        </Alert>
+      )}
+      {openApplication.isSuccess && !openApplication.data.warning && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Opened in the job-agent browser window. If you can’t see it, look for the Chromium window
+          behind your other windows.
         </p>
       )}
       {health.data && !health.data.openai_configured && !hasMatch && (

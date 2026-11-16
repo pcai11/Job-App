@@ -13,18 +13,29 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import OpenAIError
 
-from src.api.deps import MissingAPIKeyError
-from src.api.routers import config, discovery, jobs, meta
+from src.api.deps import MissingAPIKeyError, shutdown_browser_manager
+from src.api.routers import application, config, discovery, jobs, meta
+from src.browser.session import (
+    BrowserLaunchError,
+    BrowserNotInstalledError,
+    BrowserProfileError,
+    BrowserProfileInUseError,
+    BrowserUnavailableError,
+    InvalidStartURLError,
+)
 from src.matcher import MatchResponseError
 from src.profile import ConfigurationError
 from src.storage import (
@@ -49,9 +60,16 @@ def _error(status_code: int, message: str) -> JSONResponse:
     return JSONResponse(status_code=status_code, content={"detail": message})
 
 
+@asynccontextmanager
+async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    # A browser the dashboard opened must not outlive the server (and keep the profile locked).
+    await run_in_threadpool(shutdown_browser_manager)
+
+
 def create_app() -> FastAPI:
     load_dotenv()
-    app = FastAPI(title="Job Agent API", version="0.2.0")
+    app = FastAPI(title="Job Agent API", version="0.2.0", lifespan=_lifespan)
 
     # Added first so it sits inside CORS: a 500 produced here still carries CORS
     # headers and the browser can read the message instead of a network error.
@@ -106,10 +124,36 @@ def create_app() -> FastAPI:
     async def bad_match(_: Request, exc: MatchResponseError) -> JSONResponse:
         return _error(502, f"Job scoring failed: {exc}")
 
+    # Browser problems each get their own status so the dashboard can say what to do.
+    @app.exception_handler(InvalidStartURLError)
+    async def unopenable_url(_: Request, exc: InvalidStartURLError) -> JSONResponse:
+        return _error(422, f"This job's application URL can't be opened: {exc}")
+
+    @app.exception_handler(BrowserProfileInUseError)
+    async def browser_in_use(_: Request, exc: BrowserProfileInUseError) -> JSONResponse:
+        return _error(409, str(exc))
+
+    @app.exception_handler(BrowserNotInstalledError)
+    async def browser_not_installed(_: Request, exc: BrowserNotInstalledError) -> JSONResponse:
+        return _error(503, str(exc))
+
+    @app.exception_handler(BrowserUnavailableError)
+    async def browser_unavailable(_: Request, exc: BrowserUnavailableError) -> JSONResponse:
+        return _error(503, str(exc))
+
+    @app.exception_handler(BrowserProfileError)
+    async def browser_profile_unusable(_: Request, exc: BrowserProfileError) -> JSONResponse:
+        return _error(422, str(exc))
+
+    @app.exception_handler(BrowserLaunchError)
+    async def browser_launch_failed(_: Request, exc: BrowserLaunchError) -> JSONResponse:
+        return _error(500, str(exc))  # the message is already a short, sanitized summary
+
     app.include_router(meta.router)
     app.include_router(jobs.router)
     app.include_router(config.router)
     app.include_router(discovery.router)
+    app.include_router(application.router)
 
     if FRONTEND_DIST.is_dir():
         app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")

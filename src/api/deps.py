@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Generator
 from functools import lru_cache
 from pathlib import Path
@@ -11,6 +12,7 @@ from typing import Protocol
 from fastapi import Depends
 from openai import OpenAI
 
+from src.browser.manager import BrowserManager
 from src.discovery.greenhouse import GreenhouseClient
 from src.job_service import JobService
 from src.matcher import OpenAIJobMatcher
@@ -87,3 +89,25 @@ def get_greenhouse_client() -> Generator[GreenhouseClient, None, None]:
     """A Greenhouse client per request; tests override this with a fake transport."""
     with GreenhouseClient() as client:
         yield client
+
+
+_browser_manager: BrowserManager | None = None
+_browser_manager_lock = threading.Lock()
+
+
+def get_browser_manager() -> BrowserManager:
+    """The process-wide browser manager. Created lazily: no browser starts until it is used."""
+    global _browser_manager
+    with _browser_manager_lock:
+        if _browser_manager is None:
+            _browser_manager = BrowserManager()
+        return _browser_manager
+
+
+def shutdown_browser_manager() -> None:
+    """Close the managed browser, if one was ever started (called when the API stops)."""
+    global _browser_manager
+    with _browser_manager_lock:
+        manager, _browser_manager = _browser_manager, None
+    if manager is not None:
+        manager.close()

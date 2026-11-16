@@ -52,6 +52,10 @@ class BrowserNavigationError(BrowserError):
     """A page could not be loaded. The browser itself is still open."""
 
 
+class BrowserClosedError(BrowserError):
+    """The browser window was closed (usually by the user) while it was in use."""
+
+
 class InvalidStartURLError(ValueError):
     """The URL to open first is not a plain http(s) address."""
 
@@ -194,8 +198,8 @@ class ProfileLock:
         except OSError:
             handle.close()
             raise BrowserProfileInUseError(
-                "The browser profile is already in use by another job-agent browser session. "
-                "Close that browser window first."
+                "The browser profile is already in use by another job-agent browser session "
+                "(for example one opened from the dashboard). Close that browser window first."
             ) from None
         self._handle = handle
 
@@ -284,6 +288,20 @@ def _translate_launch_error(exc: Exception) -> BrowserError:
     return BrowserLaunchError(f"The browser could not be started ({type(exc).__name__}): {first_line}")
 
 
+def is_browser_closed_error(exc: BaseException) -> bool:
+    """True when Playwright says the browser/context/page is gone.
+
+    Deliberately narrow: a page load that fails with e.g. ``ERR_CONNECTION_CLOSED`` is a
+    network problem, not a closed browser.
+    """
+    return type(exc).__name__ == "TargetClosedError" or "has been closed" in str(exc)
+
+
+def _first_line(exc: BaseException) -> str:
+    text = str(exc).strip()
+    return text.splitlines()[0] if text else type(exc).__name__
+
+
 class BrowserSession:
     """A persistent-profile browser for the lifetime of a ``with`` block.
 
@@ -346,6 +364,37 @@ class BrowserSession:
                 first_line = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
                 raise BrowserNavigationError(f"Could not load {url}: {first_line}") from exc
         return page
+
+    def open_tab(self, url: str, *, timeout_ms: float = 15_000) -> Any:
+        """Open ``url`` in a tab and bring the window forward.
+
+        A blank tab (such as the one a fresh browser starts with) is reused; otherwise a
+        new tab is opened, so a page you are working on is never replaced. Returns as
+        soon as the navigation has started, so a slow site does not delay the caller.
+
+        Raises ``BrowserClosedError`` if the browser was closed, and
+        ``BrowserNavigationError`` if the page could not be loaded (the browser stays open).
+        """
+        context = self.context
+        try:
+            page = next((p for p in context.pages if p.url == "about:blank"), None) or context.new_page()
+            try:
+                page.goto(url, wait_until="commit", timeout=timeout_ms)
+            except Exception as exc:
+                if is_browser_closed_error(exc):
+                    raise
+                raise BrowserNavigationError(f"Could not load {url}: {_first_line(exc)}") from exc
+            try:
+                page.bring_to_front()
+            except Exception:
+                pass  # raising the window is a nicety; the page is already open
+            return page
+        except BrowserNavigationError:
+            raise
+        except Exception as exc:
+            if is_browser_closed_error(exc):
+                raise BrowserClosedError("The browser window was closed.") from exc
+            raise
 
     def wait_until_closed(self) -> None:
         """Block until the user closes the browser."""

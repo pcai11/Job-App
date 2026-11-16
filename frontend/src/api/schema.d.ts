@@ -186,6 +186,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{job_id}/open-application": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Application
+         * @description Open the job's URL in a new tab of the visible browser. Nothing is filled in or submitted.
+         *
+         *     A missing, blank or unusable URL is a 422. Setup problems map to distinct statuses
+         *     in the app's error handlers (409 profile in use, 503 browser not installed, 422
+         *     unsafe profile folder, 500 launch failure). The call is synchronous and runs in the
+         *     web server's thread pool, so it does not block other requests.
+         */
+        post: operations["open_application_api_jobs__job_id__open_application_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -506,6 +531,13 @@ export interface components {
             model: string;
             /** Scored At */
             scored_at: string;
+        };
+        /** OpenApplicationResponse */
+        OpenApplicationResponse: {
+            /** Url */
+            url: string;
+            /** Warning */
+            warning?: string | null;
         };
         /** Overview */
         Overview: {
@@ -1097,6 +1129,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiscoveryRunResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_application_api_jobs__job_id__open_application_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenApplicationResponse"];
                 };
             };
             /** @description Validation Error */

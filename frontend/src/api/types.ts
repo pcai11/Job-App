@@ -26,6 +26,8 @@ export type QualificationKind = Schemas['QualificationKind']
 export type CandidateProfile = Schemas['CandidateProfile']
 export type JobPreferences = Schemas['JobPreferences']
 
+export type OpenApplicationResponse = Schemas['OpenApplicationResponse']
+
 export type DiscoveryRunRequest = Schemas['DiscoveryRunRequest']
 export type DiscoveryRunResponse = Schemas['DiscoveryRunResponse']
 export type DiscoveryAddedJob = Schemas['DiscoveryAddedJob']
