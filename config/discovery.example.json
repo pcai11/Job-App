@@ -20,5 +20,15 @@
       "vercel",
       "brex"
     ]
+  },
+  "lever": {
+    "sites": [
+      "replace-with-a-lever-site-name"
+    ]
+  },
+  "ashby": {
+    "boards": [
+      "replace-with-an-ashby-board-name"
+    ]
   }
 }

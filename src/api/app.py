@@ -26,8 +26,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from openai import OpenAIError
 
+from src.answer_generation import AnswerGenerationError
 from src.api.deps import MissingAPIKeyError, shutdown_browser_manager
-from src.api.routers import application, config, discovery, jobs, meta
+from src.api.routers import answers, application, builtin, config, discovery, jobs, meta, uploads, validation, workflow
+from src.application_answers import AnswerNotFoundError, AnswerRuleError, AnswerValidationError
+from src.browser.autofill import AutofillRefusedError
+from src.browser.inspection import InspectionError
 from src.browser.session import (
     BrowserLaunchError,
     BrowserNotInstalledError,
@@ -44,6 +48,7 @@ from src.storage import (
     InvalidJobURLError,
     JobNotFoundError,
 )
+from src.storage import AlreadyAppliedError
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +97,10 @@ def create_app() -> FastAPI:
     @app.exception_handler(JobNotFoundError)
     async def not_found(_: Request, exc: JobNotFoundError) -> JSONResponse:
         return _error(404, str(exc))
+
+    @app.exception_handler(AlreadyAppliedError)
+    async def already_applied(_: Request, exc: AlreadyAppliedError) -> JSONResponse:
+        return _error(409, str(exc))
 
     @app.exception_handler(DuplicateJobError)
     async def duplicate(_: Request, exc: DuplicateJobError) -> JSONResponse:
@@ -145,15 +154,45 @@ def create_app() -> FastAPI:
     async def browser_profile_unusable(_: Request, exc: BrowserProfileError) -> JSONResponse:
         return _error(422, str(exc))
 
+    @app.exception_handler(InspectionError)
+    async def inspection_failed(_: Request, exc: InspectionError) -> JSONResponse:
+        return _error(502, str(exc))  # the application page itself did not load or could not be read
+
+    # Application answers: the user's own mistakes are 4xx; an AI failure is a gateway error.
+    @app.exception_handler(AnswerNotFoundError)
+    async def answer_not_found(_: Request, exc: AnswerNotFoundError) -> JSONResponse:
+        return _error(404, str(exc))
+
+    @app.exception_handler(AnswerRuleError)
+    async def answer_rule(_: Request, exc: AnswerRuleError) -> JSONResponse:
+        return _error(409, str(exc))
+
+    @app.exception_handler(AnswerValidationError)
+    async def answer_invalid(_: Request, exc: AnswerValidationError) -> JSONResponse:
+        return _error(422, str(exc))
+
+    @app.exception_handler(AnswerGenerationError)
+    async def answer_generation_failed(_: Request, exc: AnswerGenerationError) -> JSONResponse:
+        return _error(502, f"AI answer suggestion failed: {exc}")
+
+    @app.exception_handler(AutofillRefusedError)
+    async def autofill_refused(_: Request, exc: AutofillRefusedError) -> JSONResponse:
+        return _error(409, str(exc))  # the page or form is not what was inspected; nothing was typed or uploaded
+
     @app.exception_handler(BrowserLaunchError)
     async def browser_launch_failed(_: Request, exc: BrowserLaunchError) -> JSONResponse:
         return _error(500, str(exc))  # the message is already a short, sanitized summary
 
     app.include_router(meta.router)
     app.include_router(jobs.router)
+    app.include_router(builtin.router)
     app.include_router(config.router)
     app.include_router(discovery.router)
     app.include_router(application.router)
+    app.include_router(answers.router)
+    app.include_router(uploads.router)
+    app.include_router(workflow.router)
+    app.include_router(validation.router)
 
     if FRONTEND_DIST.is_dir():
         app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")

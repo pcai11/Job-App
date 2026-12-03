@@ -16,9 +16,12 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TONE_CLASSES } from '@/lib/domain'
-import { buildDiscoveryRequest } from '@/lib/discovery'
+import { SOURCE_LABELS, buildDiscoveryRequest } from '@/lib/discovery'
+import type { DiscoverySource } from '@/lib/discovery'
 import { cn } from '@/lib/utils'
+import { BuiltInImport } from './BuiltInImport'
 import { DiscoveryResult } from './DiscoveryResult'
+import { SourceHealth } from './SourceHealth'
 
 interface DiscoverJobsDialogProps {
   open: boolean
@@ -54,15 +57,28 @@ export function DiscoverJobsDialog({ open, onOpenChange }: DiscoverJobsDialogPro
 
 function DiscoverBody({ run, onClose }: { run: Run; onClose: () => void }) {
   // State lives here, so it starts fresh (dry run on, nothing confirmed) on every open.
+  const [source, setSource] = useState<DiscoverySource>('greenhouse')
   const [board, setBoard] = useState('')
+  const [site, setSite] = useState('')
   const [dryRun, setDryRun] = useState(true)
   const [confirming, setConfirming] = useState(false)
 
-  const scope = board.trim() ? `the board “${board.trim()}”` : 'all configured boards'
+  const scope =
+    source === 'all'
+      ? 'every configured Greenhouse board, Lever site and Ashby board'
+      : source === 'lever'
+        ? site.trim()
+          ? `the Lever site “${site.trim()}”`
+          : 'all configured Lever sites'
+        : board.trim()
+          ? `the board “${board.trim()}”`
+          : source === 'ashby'
+            ? 'all configured Ashby boards'
+            : 'all configured boards'
 
   const submit = (confirmedSave: boolean) => {
     if (run.isPending) return // never start a second run
-    run.mutate(buildDiscoveryRequest({ board, dryRun, confirmedSave }))
+    run.mutate(buildDiscoveryRequest({ source, board, site, dryRun, confirmedSave }))
   }
 
   const handleSubmit = (event: FormEvent) => {
@@ -96,8 +112,8 @@ function DiscoverBody({ run, onClose }: { run: Run; onClose: () => void }) {
           <DialogTitle>{run.data.dry_run ? 'Dry run results' : 'Discovery results'}</DialogTitle>
           <DialogDescription>
             {run.data.boards.length === 1
-              ? `Board: ${run.data.boards[0]}`
-              : `${run.data.boards.length} boards checked`}
+              ? `Checked: ${run.data.boards[0]}`
+              : `${run.data.boards.length} boards / sites checked`}
           </DialogDescription>
         </DialogHeader>
         <DiscoveryResult result={run.data} onNavigate={onClose} />
@@ -153,30 +169,85 @@ function DiscoverBody({ run, onClose }: { run: Run; onClose: () => void }) {
   }
 
   return (
+    <div className="space-y-5">
     <form onSubmit={handleSubmit} className="space-y-5">
       <DialogHeader>
         <DialogTitle>Discover jobs</DialogTitle>
         <DialogDescription>
-          Look for software engineering jobs on Greenhouse company boards that match your
-          preferences.
+          Look for software engineering jobs on Greenhouse boards, Lever sites and Ashby boards that
+          match your preferences.
         </DialogDescription>
       </DialogHeader>
       {errorAlert}
 
-      <div className="space-y-1.5">
-        <Label htmlFor="discover-board">Board token (optional)</Label>
-        <Input
-          id="discover-board"
-          value={board}
-          onChange={(event) => setBoard(event.target.value)}
-          placeholder="e.g. figma"
-          autoComplete="off"
-          aria-describedby="discover-board-hint"
-        />
-        <p id="discover-board-hint" className="text-xs text-muted-foreground">
-          Leave empty to check every board in <code>config/discovery.json</code>.
+      <SourceHealth />
+
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium">Source</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {(Object.keys(SOURCE_LABELS) as DiscoverySource[]).map((option) => (
+            <label key={option} className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="discover-source"
+                value={option}
+                checked={source === option}
+                onChange={() => setSource(option)}
+              />
+              {SOURCE_LABELS[option]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      {(source === 'greenhouse' || source === 'ashby') && (
+        <div className="space-y-1.5">
+          <Label htmlFor="discover-board">
+            {source === 'ashby' ? 'Ashby board name (optional)' : 'Board token (optional)'}
+          </Label>
+          <Input
+            id="discover-board"
+            value={board}
+            onChange={(event) => setBoard(event.target.value)}
+            placeholder={source === 'ashby' ? 'the name in jobs.ashbyhq.com/<name>' : 'e.g. figma'}
+            autoComplete="off"
+            aria-describedby="discover-board-hint"
+          />
+          <p id="discover-board-hint" className="text-xs text-muted-foreground">
+            {source === 'ashby' ? (
+              <>
+                Leave empty to check every board listed under <code>ashby</code> in{' '}
+                <code>config/discovery.json</code>.
+              </>
+            ) : (
+              <>Leave empty to check every board in <code>config/discovery.json</code>.</>
+            )}
+          </p>
+        </div>
+      )}
+      {source === 'lever' && (
+        <div className="space-y-1.5">
+          <Label htmlFor="discover-site">Lever site name (optional)</Label>
+          <Input
+            id="discover-site"
+            value={site}
+            onChange={(event) => setSite(event.target.value)}
+            placeholder="the name in jobs.lever.co/<name>"
+            autoComplete="off"
+            aria-describedby="discover-site-hint"
+          />
+          <p id="discover-site-hint" className="text-xs text-muted-foreground">
+            Leave empty to check every site listed under <code>lever</code> in{' '}
+            <code>config/discovery.json</code>.
+          </p>
+        </div>
+      )}
+      {source === 'all' && (
+        <p className="text-xs text-muted-foreground">
+          Checks every Greenhouse board, Lever site and Ashby board listed in{' '}
+          <code>config/discovery.json</code>.
         </p>
-      </div>
+      )}
 
       <div className="flex items-start gap-3 rounded-lg border p-3">
         <Checkbox
@@ -221,5 +292,7 @@ function DiscoverBody({ run, onClose }: { run: Run; onClose: () => void }) {
         )}
       </DialogFooter>
     </form>
+    <BuiltInImport onNavigate={onClose} />
+    </div>
   )
 }

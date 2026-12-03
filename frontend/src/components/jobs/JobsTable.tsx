@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatDate } from '@/lib/format'
-import { defaultDirection, isDiscovered } from '@/lib/jobs'
+import { defaultDirection, isDiscovered, isImported } from '@/lib/jobs'
 import type { JobSort, SortKey } from '@/lib/jobs'
 import { cn } from '@/lib/utils'
 import { DiscoveredBadge } from './DiscoveredBadge'
@@ -135,7 +135,7 @@ export function JobsTable({ jobs, sort, onSortChange, onEdit, onDelete }: JobsTa
                     >
                       {job.title}
                     </Link>
-                    {isDiscovered(job) && <DiscoveredBadge />}
+                    {(isDiscovered(job) || isImported(job)) && <DiscoveredBadge source={job.source} />}
                   </div>
                 </TableCell>
                 <TableCell>
@@ -173,7 +173,7 @@ export function JobsTable({ jobs, sort, onSortChange, onEdit, onDelete }: JobsTa
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={job.status} />
                 <ScoreBadge score={job.latest_score} recommendation={job.latest_recommendation} />
-                {isDiscovered(job) && <DiscoveredBadge />}
+                {(isDiscovered(job) || isImported(job)) && <DiscoveredBadge source={job.source} />}
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">Added {formatDate(job.created_at)}</span>

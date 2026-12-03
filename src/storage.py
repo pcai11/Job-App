@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Generator, NamedTuple
 from urllib.parse import urlsplit, urlunsplit
 
+from src.application_answers import AnswerNotFoundError, ApplicationAnswer, Proposal
+from src.browser.inspection import FormField
 from src.models import (
     ApplicationStatus,
     JobCreate,
@@ -16,6 +18,7 @@ from src.models import (
     JobUpdate,
     MatchResult,
     RecommendationCategory,
+    SourceHealthRecord,
 )
 
 
@@ -33,6 +36,19 @@ class InvalidJobURLError(ValueError):
 
 class InvalidApplicationDateError(ValueError):
     """Raised when an application date is not a YYYY-MM-DD calendar date."""
+
+
+class AlreadyAppliedError(Exception):
+    """Raised when a job that is already applied to (or past that) is marked as applied again."""
+
+
+#: Statuses that mean the application was already sent: marking one of these jobs as applied again is refused.
+APPLIED_OR_LATER = (
+    ApplicationStatus.APPLIED.value,
+    ApplicationStatus.OA.value,
+    ApplicationStatus.INTERVIEW.value,
+    ApplicationStatus.OFFER.value,
+)
 
 
 class KnownJobKeys(NamedTuple):
@@ -102,6 +118,42 @@ class SQLiteStorage:
                 );
                 CREATE INDEX IF NOT EXISTS idx_matching_results_job_scored
                     ON matching_results(job_id, scored_at DESC);
+
+                CREATE TABLE IF NOT EXISTS application_answers (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+                    field_key TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    field_json TEXT NOT NULL,
+                    answer TEXT NOT NULL DEFAULT '',
+                    proposed_answer TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL
+                        CHECK (source IN ('profile', 'generated', 'manual', 'none')),
+                    source_detail TEXT,
+                    reason TEXT,
+                    status TEXT NOT NULL
+                        CHECK (status IN ('pending', 'approved', 'rejected', 'excluded')),
+                    edited INTEGER NOT NULL DEFAULT 0,
+                    eeo INTEGER NOT NULL DEFAULT 0,
+                    sensitive INTEGER NOT NULL DEFAULT 0,
+                    on_form INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    approved_at TEXT,
+                    UNIQUE (job_id, field_key)
+                );
+
+                CREATE TABLE IF NOT EXISTS discovery_source_health (
+                    source TEXT NOT NULL,
+                    board TEXT NOT NULL DEFAULT '',
+                    last_attempt_at TEXT NOT NULL,
+                    last_success_at TEXT,
+                    last_status TEXT NOT NULL
+                        CHECK (last_status IN ('success', 'partial_success', 'failed', 'skipped')),
+                    last_retrieved INTEGER,
+                    last_error TEXT,
+                    PRIMARY KEY (source, board)
+                );
                 """
             )
             self._migrate(connection)
@@ -279,6 +331,53 @@ class SQLiteStorage:
             normalized_urls={row["normalized_url"] for row in rows if row["normalized_url"]},
         )
 
+    def record_discovery_health(self, records: list[SourceHealthRecord]) -> None:
+        """Remember the outcome of a real discovery run, one row per source and per board.
+
+        An upsert: the last attempt always replaces the previous one, but ``last_success_at`` is only ever replaced by a
+        newer success, so a later failure keeps the time of the last good run. Touches nothing but this small table.
+        """
+        with self._connection() as connection:
+            for record in records:
+                connection.execute(
+                    """
+                    INSERT INTO discovery_source_health (
+                        source, board, last_attempt_at, last_success_at, last_status, last_retrieved, last_error
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(source, board) DO UPDATE SET
+                        last_attempt_at = excluded.last_attempt_at,
+                        last_success_at = COALESCE(excluded.last_success_at, last_success_at),
+                        last_status = excluded.last_status,
+                        last_retrieved = excluded.last_retrieved,
+                        last_error = excluded.last_error
+                    """,
+                    (
+                        record.source,
+                        record.board,
+                        record.last_attempt_at,
+                        record.last_success_at,
+                        record.last_status,
+                        record.last_retrieved,
+                        record.last_error,
+                    ),
+                )
+
+    def list_discovery_health(self) -> list[SourceHealthRecord]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT * FROM discovery_source_health ORDER BY source, board"
+            ).fetchall()
+        return [SourceHealthRecord(**{key: row[key] for key in row.keys()}) for row in rows]
+
+    def find_job_by_url(self, url: str | None) -> JobRecord | None:
+        """The saved job whose normalized address equals this one's, if any."""
+        normalized = self.normalize_url(url)
+        if normalized is None:
+            return None
+        with self._connection() as connection:
+            row = connection.execute("SELECT * FROM jobs WHERE normalized_url = ?", (normalized,)).fetchone()
+        return None if row is None else self._job_from_row(row)
+
     def get_job(self, job_id: int) -> JobRecord:
         with self._connection() as connection:
             row = connection.execute(
@@ -359,6 +458,33 @@ class SQLiteStorage:
             )
         return self.get_job(job_id)
 
+    def mark_applied(self, job_id: int) -> JobRecord:
+        """Record that the user confirmed submitting this application: status ``APPLIED`` and today's date.
+
+        Only for a job that has not been applied to. The check and the write are one SQL statement, so two
+        requests cannot both record it, and an existing application date is never replaced. Raises
+        ``AlreadyAppliedError`` (naming the existing date) when the job is already applied or past that.
+        """
+        self.get_job(job_id)  # JobNotFoundError for an unknown job
+        placeholders = ", ".join("?" for _ in APPLIED_OR_LATER)
+        with self._connection() as connection:
+            cursor = connection.execute(
+                f"""
+                UPDATE jobs SET status = ?, application_date = ?, updated_at = ?
+                WHERE id = ? AND application_date IS NULL AND status NOT IN ({placeholders})
+                """,
+                (ApplicationStatus.APPLIED.value, date.today().isoformat(), self._now(), job_id, *APPLIED_OR_LATER),
+            )
+        if cursor.rowcount == 0:
+            existing = self.get_job(job_id)
+            when = f" on {existing.application_date}" if existing.application_date else ""
+            raise AlreadyAppliedError(
+                f"This job is already marked as applied{when}. Nothing was changed."
+                if existing.status.value in APPLIED_OR_LATER or existing.application_date
+                else "This job could not be marked as applied."
+            )
+        return self.get_job(job_id)
+
     def delete_job(self, job_id: int) -> None:
         with self._connection() as connection:
             cursor = connection.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
@@ -435,3 +561,176 @@ class SQLiteStorage:
             )
             for row in rows
         }
+
+    # ------------------------------------------------------------ application answers
+    #
+    # Per-job answers for an application form and whether the user approved them. They live
+    # here, not in config/profile.json: they belong to one job, and the profile is replaced
+    # wholesale by the profile editor. Rows go away with their job (ON DELETE CASCADE).
+
+    @staticmethod
+    def _answer_from_row(row: sqlite3.Row) -> ApplicationAnswer:
+        return ApplicationAnswer(
+            id=row["id"],
+            job_id=row["job_id"],
+            field_key=row["field_key"],
+            field=FormField.model_validate_json(row["field_json"]),
+            answer=row["answer"],
+            proposed_answer=row["proposed_answer"],
+            source=row["source"],
+            source_detail=row["source_detail"],
+            reason=row["reason"],
+            status=row["status"],
+            edited=bool(row["edited"]),
+            eeo=bool(row["eeo"]),
+            sensitive=bool(row["sensitive"]),
+            on_form=bool(row["on_form"]),
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            approved_at=row["approved_at"],
+        )
+
+    def sync_application_answers(
+        self, job_id: int, entries: list[tuple[str, FormField, Proposal]]
+    ) -> list[ApplicationAnswer]:
+        """Record the proposals for a (re-)inspected form, in one transaction.
+
+        New fields are added as ``pending`` (``excluded`` for self-identification questions);
+        nothing is ever added as approved. A field already recorded keeps the user's work:
+        approved and rejected answers, edited text, and AI suggestions are left alone. Only a
+        pending, unedited, non-AI answer is refreshed from the profile. Rows for fields that
+        are not on this form are kept but marked ``on_form = 0``, never deleted.
+        """
+        self.get_job(job_id)
+        now = self._now()
+        with self._connection() as connection:
+            existing = {
+                row["field_key"]: row
+                for row in connection.execute(
+                    "SELECT * FROM application_answers WHERE job_id = ?", (job_id,)
+                )
+            }
+            connection.execute(
+                "UPDATE application_answers SET on_form = 0 WHERE job_id = ?", (job_id,)
+            )
+            for position, (key, field, proposal) in enumerate(entries):
+                row = existing.get(key)
+                if row is None:
+                    connection.execute(
+                        """
+                        INSERT INTO application_answers (
+                            job_id, field_key, position, field_json, answer, proposed_answer,
+                            source, source_detail, reason, status, edited, eeo, sensitive,
+                            on_form, created_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 1, ?, ?)
+                        """,
+                        (
+                            job_id,
+                            key,
+                            position,
+                            field.model_dump_json(),
+                            proposal.answer,
+                            proposal.answer,
+                            proposal.source,
+                            proposal.detail,
+                            proposal.reason,
+                            "excluded" if proposal.eeo else "pending",
+                            int(proposal.eeo),
+                            int(proposal.sensitive),
+                            now,
+                            now,
+                        ),
+                    )
+                    continue
+                connection.execute(
+                    "UPDATE application_answers SET position = ?, field_json = ?, on_form = 1 WHERE id = ?",
+                    (position, field.model_dump_json(), row["id"]),
+                )
+                refresh = (
+                    row["status"] == "pending"
+                    and not row["edited"]
+                    and row["source"] != "generated"
+                )
+                if refresh:
+                    connection.execute(
+                        """
+                        UPDATE application_answers SET answer = ?, proposed_answer = ?, source = ?,
+                            source_detail = ?, reason = ?, eeo = ?, sensitive = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            proposal.answer,
+                            proposal.answer,
+                            proposal.source,
+                            proposal.detail,
+                            proposal.reason,
+                            int(proposal.eeo),
+                            int(proposal.sensitive),
+                            now,
+                            row["id"],
+                        ),
+                    )
+        return self.list_application_answers(job_id)
+
+    def list_application_answers(self, job_id: int) -> list[ApplicationAnswer]:
+        self.get_job(job_id)
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM application_answers WHERE job_id = ?
+                ORDER BY on_form DESC, position, id
+                """,
+                (job_id,),
+            ).fetchall()
+        return [self._answer_from_row(row) for row in rows]
+
+    def list_approved_answers(self, job_id: int) -> list[ApplicationAnswer]:
+        """The answers a future autofill step may use: approved, non-blank, on the current form."""
+        return [a for a in self.list_application_answers(job_id) if a.eligible_for_autofill]
+
+    def get_application_answer(self, job_id: int, answer_id: int) -> ApplicationAnswer:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM application_answers WHERE id = ? AND job_id = ?",
+                (answer_id, job_id),
+            ).fetchone()
+        if row is None:
+            raise AnswerNotFoundError(f"Answer {answer_id} was not found for job {job_id}.")
+        return self._answer_from_row(row)
+
+    def save_application_answer(self, answer: ApplicationAnswer) -> ApplicationAnswer:
+        """Persist the user-changeable parts of an answer (text, source, reason, status)."""
+        with self._connection() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE application_answers SET answer = ?, proposed_answer = ?, source = ?,
+                    source_detail = ?, reason = ?, status = ?, edited = ?, approved_at = ?,
+                    updated_at = ?
+                WHERE id = ? AND job_id = ?
+                """,
+                (
+                    answer.answer,
+                    answer.proposed_answer,
+                    answer.source,
+                    answer.source_detail,
+                    answer.reason,
+                    answer.status,
+                    int(answer.edited),
+                    answer.approved_at,
+                    answer.updated_at,
+                    answer.id,
+                    answer.job_id,
+                ),
+            )
+        if cursor.rowcount == 0:
+            raise AnswerNotFoundError(f"Answer {answer.id} was not found for job {answer.job_id}.")
+        return self.get_application_answer(answer.job_id, answer.id)
+
+    def clear_application_answers(self, job_id: int) -> int:
+        """Delete every recorded answer (and approval) for a job; returns how many."""
+        self.get_job(job_id)
+        with self._connection() as connection:
+            cursor = connection.execute(
+                "DELETE FROM application_answers WHERE job_id = ?", (job_id,)
+            )
+        return cursor.rowcount

@@ -1,6 +1,14 @@
 import type { ApplicationStatus, JobSummary, RecommendationCategory } from '@/api/types'
 import { STATUS_ORDER } from './domain'
 
+/** Statuses that mean the application was already sent (the server refuses to record these again). */
+const APPLIED_OR_LATER: readonly ApplicationStatus[] = ['APPLIED', 'OA', 'INTERVIEW', 'OFFER']
+
+/** True when the job is already applied to (or further along) or has an application date. */
+export function hasApplied(job: { status: ApplicationStatus; application_date?: string | null }): boolean {
+  return Boolean(job.application_date) || APPLIED_OR_LATER.includes(job.status)
+}
+
 export type SortKey = 'created' | 'company' | 'title' | 'status' | 'score'
 export type SortDirection = 'asc' | 'desc'
 
@@ -37,7 +45,12 @@ export function defaultDirection(key: SortKey): SortDirection {
 
 /** Found by automated discovery (manually added jobs have no source). */
 export function isDiscovered(job: Pick<JobSummary, 'source'>): boolean {
-  return Boolean(job.source)
+  return Boolean(job.source) && job.source !== 'builtin'
+}
+
+/** Entered by hand from a Built In posting: not an automated discovery result. */
+export function isImported(job: Pick<JobSummary, 'source'>): boolean {
+  return job.source === 'builtin'
 }
 
 /**

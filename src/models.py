@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from typing import Self
 
@@ -171,10 +172,62 @@ class GreenhouseConfig(StrictModel):
         return boards
 
 
+class LeverConfig(StrictModel):
+    #: Lever site names: the slug in jobs.lever.co/<site>. Only companies you list are ever checked.
+    sites: list[str] = Field(default_factory=list)
+
+    @field_validator("sites")
+    @classmethod
+    def sites_must_be_valid_slugs(cls, sites: list[str]) -> list[str]:
+        for site in sites:
+            if not isinstance(site, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", site):
+                raise ValueError(
+                    f"{site!r} is not a valid Lever site name (letters, digits, '.', '_' or '-', "
+                    "as in jobs.lever.co/<site>)"
+                )
+        return sites
+
+
+class AshbyConfig(StrictModel):
+    #: Ashby job board names: the slug in jobs.ashbyhq.com/<board>. Only companies you list are ever checked.
+    boards: list[str] = Field(default_factory=list)
+
+    @field_validator("boards")
+    @classmethod
+    def boards_must_be_valid_slugs(cls, boards: list[str]) -> list[str]:
+        for board in boards:
+            if not isinstance(board, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", board):
+                raise ValueError(
+                    f"{board!r} is not a valid Ashby board name (letters, digits, '.', '_' or '-', "
+                    "as in jobs.ashbyhq.com/<board>)"
+                )
+        return boards
+
+
 class DiscoveryConfig(StrictModel):
     """Where automated job discovery looks (config/discovery.json)."""
 
     greenhouse: GreenhouseConfig = Field(default_factory=GreenhouseConfig)
+    lever: LeverConfig = Field(default_factory=LeverConfig)
+    ashby: AshbyConfig = Field(default_factory=AshbyConfig)
+
+
+class SourceHealthRecord(StrictModel):
+    """What is remembered about the last real discovery run of one source (or of one of its boards).
+
+    ``board`` is empty for the source as a whole. Only counts, statuses, times and a short sanitized error are kept:
+    never job data, credentials or configuration contents.
+    """
+
+    source: str
+    board: str = ""
+    last_attempt_at: str
+    #: When the source (or board) last finished a run with status ``success``; kept across later failures.
+    last_success_at: str | None = None
+    last_status: str
+    #: How many postings the last attempt retrieved (None when it retrieved nothing because it failed).
+    last_retrieved: int | None = None
+    last_error: str | None = None
 
 
 class JobCreate(StrictModel):

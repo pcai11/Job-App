@@ -1,4 +1,12 @@
 import type {
+  AdvanceRequest,
+  AdvanceResponse,
+  AnswerUpdate,
+  ApplicationAnswer,
+  ApplicationInspection,
+  ApplicationReview,
+  AutofillRequest,
+  AutofillResult,
   ApplicationStatus,
   CandidateProfile,
   DiscoveryRunRequest,
@@ -11,8 +19,17 @@ import type {
   JobUpdate,
   MatchResult,
   OpenApplicationResponse,
+  BuiltInCheck,
+  BuiltInImport,
+  DiscoveryHealthResponse,
   Overview,
+  ReadinessReport,
+  MarkAppliedRequest,
   StatusUpdate,
+  UploadPlan,
+  UploadRequest,
+  UploadResult,
+  WorkflowStatus,
 } from './types'
 
 /** An error response from the API (or a failure to reach it, status 0). */
@@ -113,6 +130,12 @@ export const api = {
     request<JobDetail>(`/jobs/${id}`, json('PATCH', update)),
   updateStatus: (id: number, update: StatusUpdate) =>
     request<JobDetail>(`/jobs/${id}/status`, json('PUT', update)),
+  /**
+   * Records that the user personally submitted the application: status APPLIED and today's date. Only the
+   * user's explicit confirmation does this; it writes the job record and never touches the browser.
+   */
+  markApplied: (id: number) =>
+    request<JobDetail>(`/jobs/${id}/mark-applied`, json('POST', { confirm: true } satisfies MarkAppliedRequest)),
   deleteJob: (id: number) => request<void>(`/jobs/${id}`, { method: 'DELETE' }),
 
   listMatches: (id: number) => request<MatchResult[]>(`/jobs/${id}/matches`),
@@ -122,9 +145,81 @@ export const api = {
   openApplication: (id: number) =>
     request<OpenApplicationResponse>(`/jobs/${id}/open-application`, { method: 'POST' }),
 
+  /** Reads the application form from the server-side browser tab. Strictly read-only. */
+  inspectApplication: (id: number) =>
+    request<ApplicationInspection>(`/jobs/${id}/inspect-application`, { method: 'POST' }),
+
+  /**
+   * Reads the open application tab again and reports whether it looks ready for the user's own review. Strictly
+   * read-only: it fills, selects, uploads, clicks and submits nothing, and the report holds no answers.
+   */
+  validateApplication: (id: number) =>
+    request<ReadinessReport>(`/jobs/${id}/validate-application`, { method: 'POST' }),
+
+  /** Saved answers for a job's application form (no browser involved). */
+  getApplicationAnswers: (id: number) =>
+    request<ApplicationReview>(`/jobs/${id}/application-answers`),
+  /** Matches an inspection's fields to the profile and saves the proposals. Approves nothing. */
+  prepareApplicationAnswers: (id: number, inspection: ApplicationInspection) =>
+    request<ApplicationReview>(`/jobs/${id}/application-answers/prepare`, json('POST', { inspection })),
+  /** Edit an answer and/or approve, reject or revoke it. Fills nothing in. */
+  updateApplicationAnswer: (id: number, answerId: number, update: AnswerUpdate) =>
+    request<ApplicationAnswer>(`/jobs/${id}/application-answers/${answerId}`, json('PATCH', update)),
+  /** Asks the AI to draft an answer; stored unapproved. */
+  generateApplicationAnswer: (id: number, answerId: number) =>
+    request<ApplicationAnswer>(`/jobs/${id}/application-answers/${answerId}/generate`, {
+      method: 'POST',
+    }),
+  clearApplicationAnswers: (id: number) =>
+    request<void>(`/jobs/${id}/application-answers`, { method: 'DELETE' }),
+
+  /**
+   * Types the job's approved answers into the open application form (text fields only), then
+   * stops. Never submits. `confirm` must be true: the dashboard asks the user first.
+   */
+  autofillApplication: (id: number, body: AutofillRequest) =>
+    request<AutofillResult>(`/jobs/${id}/autofill-application`, json('POST', body)),
+
+  /**
+   * The resume that could be uploaded (name, size, type: never a path) and the inspected form's file
+   * fields with whether each can receive it. Reads files on the server; opens nothing in the browser.
+   */
+  uploadPlan: (id: number) => request<UploadPlan>(`/jobs/${id}/upload-plan`),
+
+  /**
+   * Attaches the resume to ONE file field of the open application tab, then stops. Never submits.
+   * `confirm` must be true and the body names the file the user reviewed; the dashboard asks first.
+   */
+  uploadResume: (id: number, body: UploadRequest) =>
+    request<UploadResult>(`/jobs/${id}/upload-resume`, json('POST', body)),
+
+  /**
+   * Where a multi-step application is: the current step, the steps before it, whether it looks like the
+   * final review page, and whether moving on is possible. Reads server memory only; opens nothing.
+   */
+  getApplicationWorkflow: (id: number) =>
+    request<WorkflowStatus>(`/jobs/${id}/application-workflow`),
+
+  /**
+   * Clicks the ONE verified Next/Continue button of the open application, then inspects the new page.
+   * `confirm` must be true and `step_fingerprint` names the step the user confirmed leaving. It stops at
+   * a final review page and never submits.
+   */
+  advanceApplication: (id: number, body: AdvanceRequest) =>
+    request<AdvanceResponse>(`/jobs/${id}/application-workflow/advance`, json('POST', body)),
+
   /** Always send `dry_run` explicitly; never rely on the server's default. */
   runDiscovery: (run: DiscoveryRunRequest) =>
     request<DiscoveryRunResponse>('/discovery/run', json('POST', run)),
+
+  /** Each discovery source's configuration and last real run. Fetches nothing from the providers. */
+  discoveryHealth: () => request<DiscoveryHealthResponse>('/discovery/health'),
+
+  /** Validates a pasted Built In job address and finds an already saved job for it. Nothing is fetched from Built In. */
+  checkBuiltIn: (url: string) => request<BuiltInCheck>('/import/builtin/check', json('POST', { url })),
+
+  /** Saves a Built In job from what the user entered (source "builtin"). Nothing is fetched from Built In. */
+  importBuiltIn: (job: BuiltInImport) => request<JobDetail>('/import/builtin', json('POST', job)),
 
   getProfile: () => request<CandidateProfile>('/profile'),
   putProfile: (profile: CandidateProfile) =>

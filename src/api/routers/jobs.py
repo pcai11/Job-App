@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
 from src.api.deps import (
     JobMatcher,
@@ -12,7 +12,8 @@ from src.api.deps import (
     preferences_path,
     profile_path,
 )
-from src.api.schemas import JobDetail, JobSummary, StatusUpdate
+from src.api.routers.application import _reject_other_websites
+from src.api.schemas import JobDetail, JobSummary, MarkAppliedRequest, StatusUpdate
 from src.job_service import JobService
 from src.models import ApplicationStatus, JobCreate, JobUpdate, MatchResult
 from src.profile import load_preferences, load_profile
@@ -92,6 +93,28 @@ def update_status(
     storage: SQLiteStorage = Depends(get_storage),
 ) -> JobDetail:
     job = service.update_status(job_id, body.status, body.application_date)
+    return JobDetail(
+        **job.model_dump(), latest_match=storage.get_latest_match_result(job_id)
+    )
+
+
+@router.post("/{job_id}/mark-applied", response_model=JobDetail)
+def mark_applied(
+    job_id: int,
+    body: MarkAppliedRequest,
+    request: Request,
+    service: JobService = Depends(get_job_service),
+    storage: SQLiteStorage = Depends(get_storage),
+) -> JobDetail:
+    """Record that the user personally submitted this application: status APPLIED and today's date.
+
+    Only the user's explicit confirmation (``confirm: true``) does this: nothing the browser or the final
+    review sees ever does. It only writes the job record. It never touches the browser or the employer's page,
+    and the app has no way to submit an application. A job already applied to (or further along) is refused
+    with 409 and keeps its existing application date.
+    """
+    _reject_other_websites(request)
+    job = service.mark_applied(job_id)
     return JobDetail(
         **job.model_dump(), latest_match=storage.get_latest_match_result(job_id)
     )

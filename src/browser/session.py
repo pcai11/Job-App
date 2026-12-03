@@ -2,8 +2,9 @@
 
 This module is infrastructure only. It launches a headed Chromium whose profile lives
 in a dedicated project folder, so a login you perform by hand survives closing and
-reopening the browser. It does **not** detect or fill forms, upload files, answer
-questions, or submit anything, and it never touches your regular Chrome or Edge profile.
+reopening the browser. It does **not** fill forms, upload files, answer questions, or
+submit anything, and it never touches your regular Chrome or Edge profile. (Reading a
+page's form fields, without changing it, is ``src.browser.inspection``.)
 
 Playwright is imported lazily, so importing this module (and the CLI) works even
 when Playwright is not installed.
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +24,11 @@ from urllib.parse import urlsplit
 DEFAULT_PROFILE_DIR = Path("data/browser-profile")
 PROFILE_ENV_VARIABLE = "JOB_AGENT_BROWSER_PROFILE"
 INSTALL_BROWSER_COMMAND = "python -m playwright install chromium"
+
+
+def _now() -> float:
+    """The clock used to age inspections (a module function so tests can move it)."""
+    return time.monotonic()
 
 
 class BrowserError(Exception):
@@ -320,6 +327,14 @@ class BrowserSession:
         self._lock = ProfileLock(lock_path(settings.profile_dir))
         self._playwright: Any = None
         self._context: Any = None
+        #: Tabs this session opened, by the address they were opened for. Read-only
+        #: inspection looks at these and only these, never at a tab you opened yourself.
+        self._opened_tabs: dict[str, Any] = {}
+        #: For each of those tabs that was inspected: the tab and the address it showed then.
+        #: Assisted autofill only acts on a tab that was inspected and has not moved since.
+        self._inspected: dict[str, tuple[Any, str]] = {}
+        #: When each of those inspections happened (``_now`` time), so a write can refuse a stale one.
+        self._inspected_at: dict[str, float] = {}
 
     @property
     def context(self) -> Any:
@@ -388,6 +403,9 @@ class BrowserSession:
                 page.bring_to_front()
             except Exception:
                 pass  # raising the window is a nicety; the page is already open
+            self._opened_tabs[url] = page
+            self._inspected.pop(url, None)  # a freshly opened page has not been inspected
+            self._inspected_at.pop(url, None)
             return page
         except BrowserNavigationError:
             raise
@@ -395,6 +413,54 @@ class BrowserSession:
             if is_browser_closed_error(exc):
                 raise BrowserClosedError("The browser window was closed.") from exc
             raise
+
+    def tab_for(self, url: str) -> Any | None:
+        """The tab this session opened for ``url`` and that is still open, else None.
+
+        Tabs you opened yourself are never returned, so nothing but the intended
+        application page can be inspected.
+        """
+        page = self._opened_tabs.get(url)
+        if page is None:
+            return None
+        try:
+            if page.is_closed():
+                self._opened_tabs.pop(url, None)
+                return None
+        except Exception as exc:
+            if is_browser_closed_error(exc):
+                raise BrowserClosedError("The browser window was closed.") from exc
+            raise
+        return page
+
+    def mark_inspected(self, url: str, page_url: str) -> None:
+        """Record that the tab opened for ``url`` was inspected while showing ``page_url``."""
+        page = self._opened_tabs.get(url)
+        if page is not None:
+            self._inspected[url] = (page, page_url)
+            self._inspected_at[url] = _now()
+
+    def inspected_page_url(self, url: str) -> str | None:
+        """The address the tab for ``url`` showed when it was inspected, if it still is that tab.
+
+        None when the tab was never inspected, was replaced by a newer one, or was closed.
+        """
+        entry = self._inspected.get(url)
+        if entry is None or self.tab_for(url) is not entry[0]:
+            return None
+        return entry[1]
+
+    def forget_inspection(self, url: str) -> None:
+        """Drop the inspection of the tab for ``url``: nothing is filled or uploaded there until it is inspected again."""
+        self._inspected.pop(url, None)
+        self._inspected_at.pop(url, None)
+
+    def inspection_age(self, url: str) -> float | None:
+        """Seconds since the tab for ``url`` was inspected, or None if it has no valid inspection."""
+        if self.inspected_page_url(url) is None:
+            return None
+        inspected_at = self._inspected_at.get(url)
+        return None if inspected_at is None else max(0.0, _now() - inspected_at)
 
     def wait_until_closed(self) -> None:
         """Block until the user closes the browser."""
@@ -408,6 +474,9 @@ class BrowserSession:
         """Close the browser, stop Playwright, and release the profile. Safe to repeat."""
         context, self._context = self._context, None
         playwright, self._playwright = self._playwright, None
+        self._opened_tabs.clear()
+        self._inspected.clear()
+        self._inspected_at.clear()
         try:
             if context is not None:
                 try:

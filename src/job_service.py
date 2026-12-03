@@ -33,6 +33,9 @@ class JobService:
     def update_job(self, job_id: int, update: JobUpdate) -> JobRecord:
         return self.storage.update_job(job_id, update)
 
+    def mark_applied(self, job_id: int) -> JobRecord:
+        return self.storage.mark_applied(job_id)
+
     def update_status(
         self, job_id: int, status: ApplicationStatus, application_date: str | None = None
     ) -> JobRecord:

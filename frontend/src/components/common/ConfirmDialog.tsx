@@ -22,6 +22,10 @@ interface ConfirmDialogProps {
   pending?: boolean
   /** Message from a failed attempt; the dialog stays open so it can be retried. */
   error?: string | null
+  /** Destructive (red) by default; use `default` for a confirmation that deletes nothing. */
+  confirmVariant?: 'destructive' | 'default'
+  /** Keeps the confirm button off until the user has done what the dialog asks (tick a box, say). */
+  confirmDisabled?: boolean
 }
 
 /**
@@ -38,6 +42,8 @@ export function ConfirmDialog({
   onConfirm,
   pending = false,
   error,
+  confirmVariant = 'destructive',
+  confirmDisabled = false,
 }: ConfirmDialogProps) {
   return (
     <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
@@ -53,7 +59,7 @@ export function ConfirmDialog({
         )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button variant="destructive" onClick={onConfirm} disabled={pending}>
+          <Button variant={confirmVariant} onClick={onConfirm} disabled={pending || confirmDisabled}>
             {pending && <LoaderCircle className="animate-spin" data-icon="inline-start" />}
             {confirmLabel}
           </Button>

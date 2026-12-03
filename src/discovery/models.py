@@ -16,6 +16,24 @@ from src.discovery.filters import (
 )
 
 
+class SourceError(Exception):
+    """A request to a job source failed or returned something unusable (every source's errors derive from this)."""
+
+
+class SourceNotFoundError(SourceError):
+    """The source has no such board or site (HTTP 404)."""
+
+
+@dataclass(frozen=True)
+class BoardListing:
+    """Every job a source listed for one board / site."""
+
+    board_token: str
+    jobs: tuple[JobListing, ...]
+    #: Entries in the response that were too malformed to use (dropped individually).
+    skipped: int = 0
+
+
 def location_text(location: str | None, offices: tuple[str, ...] = ()) -> str | None:
     """One string for the location filters: the posting's location plus office names."""
     parts = [part for part in (location, *offices) if part]
@@ -89,6 +107,9 @@ class DiscoveredJob:
     #: Result of the pure location filter, plus the review flag it implies.
     location_verdict: LocationVerdict
     review_flags: tuple[ReviewFlag, ...]
+    #: Only when the source states them: ``remote`` / ``hybrid`` / ``onsite``, and e.g. ``Full-time``. Never guessed.
+    workplace_type: str | None = None
+    employment_type: str | None = None
 
     def to_filter_candidate(self) -> JobCandidate:
         return JobCandidate(

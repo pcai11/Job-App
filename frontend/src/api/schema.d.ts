@@ -92,6 +92,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{job_id}/mark-applied": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Applied
+         * @description Record that the user personally submitted this application: status APPLIED and today's date.
+         *
+         *     Only the user's explicit confirmation (``confirm: true``) does this: nothing the browser or the final
+         *     review sees ever does. It only writes the job record. It never touches the browser or the employer's page,
+         *     and the app has no way to submit an application. A job already applied to (or further along) is refused
+         *     with 409 and keeps its existing application date.
+         */
+        post: operations["mark_applied_api_jobs__job_id__mark_applied_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs/{job_id}/matches": {
         parameters: {
             query?: never;
@@ -120,6 +145,46 @@ export interface paths {
         put?: never;
         /** Run Match */
         post: operations["run_match_api_jobs__job_id__match_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/builtin/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check
+         * @description Validate the pasted address (no request is made to it) and report an already saved job for it.
+         */
+        post: operations["check_api_import_builtin_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/import/builtin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Job
+         * @description Save the job the user described. Only what they entered is stored; blank stays blank.
+         */
+        post: operations["import_job_api_import_builtin_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -173,13 +238,34 @@ export interface paths {
         put?: never;
         /**
          * Run Discovery Endpoint
-         * @description Find jobs on Greenhouse boards. A dry run (the default) saves nothing.
+         * @description Find jobs on Greenhouse boards, Lever sites, Ashby boards, or every configured source. A dry run (the default) saves nothing.
          *
-         *     Missing or invalid configuration is a 422 (via the app's ConfigurationError
-         *     handler). Boards or jobs that fail are reported in ``errors`` and do not fail the
-         *     request. Anything unexpected is a generic 500; details go to the server log only.
+         *     ``source`` picks Greenhouse (the default), Lever, Ashby or ``all``; ``board`` (Greenhouse / Ashby) / ``site`` (Lever) narrow a single-source run to
+         *     one board / site (and need no config file). Missing or invalid configuration is a 422 (via the app's
+         *     ConfigurationError handler). Boards or jobs that fail are reported in ``errors`` and do not fail the request.
+         *     Anything unexpected is a generic 500; details go to the server log only.
          */
         post: operations["run_discovery_endpoint_api_discovery_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/discovery/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Discovery Health
+         * @description Each source's configuration and what the last real run of it did (a dry run is not recorded). Fetches nothing.
+         */
+        get: operations["discovery_health_api_discovery_health_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -211,10 +297,401 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{job_id}/inspect-application": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Inspect Application
+         * @description Read the application form on the job's page and return its fields. Strictly read-only.
+         *
+         *     Uses the tab Open Application opened for this job (opening the page if there is none)
+         *     and never looks at any other tab. Nothing is filled in, uploaded, clicked or submitted,
+         *     and nothing is saved: the result is returned directly. An empty form is a normal 200;
+         *     a page that did not load or could not be read is a 502.
+         */
+        post: operations["inspect_application_api_jobs__job_id__inspect_application_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/autofill-application": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Autofill Application
+         * @description Enter the job's *approved* answers into the open application form, then stop.
+         *
+         *     The answers come only from ``list_approved_answers`` (what the user approved in the review
+         *     card). Only the tab this app opened and inspected is used, never a new or other tab, and
+         *     nothing is filled if the page or the form has changed since it was inspected (409). Only
+         *     text, email, phone, URL and long-text fields, standard dropdowns and radio groups are
+         *     filled (a choice only when the answer exactly names one available choice); text or a choice
+         *     that is already there is kept unless the field's key is in ``overwrite_keys``. Nothing is
+         *     uploaded or submitted, no checkbox is touched, and the result never contains the answers.
+         */
+        post: operations["autofill_application_api_jobs__job_id__autofill_application_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/application-answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Application Answers
+         * @description The saved answers for this job (empty until they have been prepared). No browser involved.
+         */
+        get: operations["get_application_answers_api_jobs__job_id__application_answers_get"];
+        put?: never;
+        post?: never;
+        /**
+         * Clear Application Answers
+         * @description Forget every prepared answer and approval for this job (the profile is untouched).
+         */
+        delete: operations["clear_application_answers_api_jobs__job_id__application_answers_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/application-answers/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Application Answers
+         * @description Match the inspected fields to the profile and save the proposals. Approves nothing.
+         *
+         *     Safe to repeat after re-inspecting: approved, rejected and edited answers are kept; only
+         *     untouched suggestions are refreshed from the profile, and fields that are no longer on the
+         *     form are kept but marked as such.
+         */
+        post: operations["prepare_application_answers_api_jobs__job_id__application_answers_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/application-answers/{answer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Application Answer
+         * @description Edit an answer and/or approve, reject, or revoke it. Approval is only ever set here, by request.
+         */
+        patch: operations["update_application_answer_api_jobs__job_id__application_answers__answer_id__patch"];
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/application-answers/{answer_id}/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Generate Application Answer
+         * @description Ask the AI to draft an answer to one free-text question from the profile.
+         *
+         *     The draft is stored unapproved and labelled as AI-generated; it is left blank when the
+         *     profile does not support an answer. Self-identification, legal and work-authorization
+         *     questions are refused.
+         */
+        post: operations["generate_application_answer_api_jobs__job_id__application_answers__answer_id__generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/upload-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Upload Plan
+         * @description The resume that would be uploaded and the inspected form's file fields. Reads files; opens nothing.
+         */
+        get: operations["get_upload_plan_api_jobs__job_id__upload_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/upload-resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Resume
+         * @description Attach the profile's resume to ONE file field of this job's open application tab, then stop.
+         *
+         *     Needs ``confirm: true`` and the name, size and SHA-256 of the file the user reviewed; a file that
+         *     changed since is refused (409). The field must be one of this job's inspected file fields, must ask
+         *     for a resume, and must accept the resume's type; a field that already holds a file is kept unless
+         *     ``replace_existing``. Only the tab this app opened and inspected (within the last 30 minutes) is
+         *     used, and nothing is uploaded if the page or form changed (409). The result has no path or content.
+         */
+        post: operations["upload_resume_api_jobs__job_id__upload_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/application-workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Application Workflow
+         * @description The multi-step workflow state of this job's application tab. Reads memory only: opens nothing, clicks nothing.
+         */
+        get: operations["get_application_workflow_api_jobs__job_id__application_workflow_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/application-workflow/advance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Advance Application
+         * @description Move the open application one step forward, then inspect the new page.
+         *
+         *     Needs ``confirm: true`` and the fingerprint of the step the user confirmed leaving. The current step must have
+         *     been inspected and dealt with (filled / uploaded, or explicitly skipped with ``skip_unprocessed``). Only a single
+         *     verified Next/Continue button of the application's own form is ever clicked; if it cannot be identified
+         *     unambiguously, if the page is a final review page, a CAPTCHA, a sign-in or another website, nothing is clicked
+         *     (409) and the user is asked to take over. Nothing is ever submitted.
+         */
+        post: operations["advance_application_api_jobs__job_id__application_workflow_advance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{job_id}/validate-application": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate Application
+         * @description Read this job's open application tab and report what is verified, missing, different or unverifiable.
+         *
+         *     Uses only the tab this app opened and inspected (within the last 30 minutes). A stale or closed tab, a page that
+         *     moved, or a form that changed is reported as ``cannot_validate`` (inspect again), not as an error. Nothing on the
+         *     page and nothing stored is changed, and nothing is ever submitted.
+         */
+        post: operations["validate_application_api_jobs__job_id__validate_application_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AdvanceRequest
+         * @description The user's explicit go-ahead to move the application to its next step.
+         */
+        AdvanceRequest: {
+            /**
+             * Confirm
+             * @constant
+             */
+            confirm: true;
+            /** Step Fingerprint */
+            step_fingerprint: string;
+            /**
+             * Skip Unprocessed
+             * @default false
+             */
+            skip_unprocessed: boolean;
+        };
+        /** AdvanceResponse */
+        AdvanceResponse: {
+            /** Advanced */
+            advanced: boolean;
+            /** Message */
+            message: string;
+            workflow: components["schemas"]["WorkflowStatus"];
+            inspection?: components["schemas"]["ApplicationInspection"] | null;
+            /**
+             * Submitted
+             * @default false
+             * @constant
+             */
+            submitted: false;
+        };
+        /**
+         * AnswerUpdate
+         * @description A user's edit and/or decision for one answer. At least one field is required.
+         */
+        AnswerUpdate: {
+            /** Answer */
+            answer?: string | null;
+            /** Status */
+            status?: ("pending" | "approved" | "rejected" | "excluded") | null;
+        };
+        /**
+         * ApplicationAnswer
+         * @description One application field with its proposed answer and approval state.
+         */
+        ApplicationAnswer: {
+            /** Id */
+            id: number;
+            /** Job Id */
+            job_id: number;
+            /** Field Key */
+            field_key: string;
+            field: components["schemas"]["FormField"];
+            /** Answer */
+            answer: string;
+            /** Proposed Answer */
+            proposed_answer: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "profile" | "generated" | "manual" | "none";
+            /** Source Detail */
+            source_detail: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "rejected" | "excluded";
+            /** Edited */
+            edited: boolean;
+            /** Eeo */
+            eeo: boolean;
+            /** Sensitive */
+            sensitive: boolean;
+            /** On Form */
+            on_form: boolean;
+            /** Created At */
+            created_at: string;
+            /** Updated At */
+            updated_at: string;
+            /** Approved At */
+            approved_at: string | null;
+            /**
+             * Eligible For Autofill
+             * @description True only for an answer the user approved. A future autofill step may use only these.
+             */
+            readonly eligible_for_autofill: boolean;
+        };
+        /** ApplicationInspection */
+        ApplicationInspection: {
+            /**
+             * Read Only
+             * @default true
+             * @constant
+             */
+            read_only: true;
+            /** Url */
+            url: string;
+            /** Page Url */
+            page_url: string;
+            /** Page Title */
+            page_title?: string | null;
+            /**
+             * Ats
+             * @enum {string}
+             */
+            ats: "greenhouse" | "unknown";
+            /** Opened New Tab */
+            opened_new_tab: boolean;
+            /** Form Found */
+            form_found: boolean;
+            /** Fields */
+            fields: components["schemas"]["FormField"][];
+            /** Notes */
+            notes: string[];
+            /** Inspected At */
+            inspected_at: string;
+        };
+        /** ApplicationReview */
+        ApplicationReview: {
+            /** Job Id */
+            job_id: number;
+            /** Answers */
+            answers: components["schemas"]["ApplicationAnswer"][];
+        };
         /**
          * ApplicationStatus
          * @enum {string}
@@ -228,6 +705,86 @@ export interface components {
             answer: string;
             /** Context */
             context?: string | null;
+        };
+        /** AutofillFieldResult */
+        AutofillFieldResult: {
+            /** Answer Id */
+            answer_id: number;
+            /** Field Key */
+            field_key: string;
+            /** Label */
+            label: string;
+            /**
+             * Field Type
+             * @default text
+             * @enum {string}
+             */
+            field_type: "text" | "email" | "phone" | "url" | "number" | "date" | "textarea" | "select" | "radio" | "checkbox" | "file" | "other";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "filled" | "skipped";
+            /** Code */
+            code?: ("unsupported_type" | "self_identification" | "blank_answer" | "field_missing" | "ambiguous" | "changed" | "not_fillable" | "existing_value" | "existing_selection" | "already_selected" | "no_matching_option" | "ambiguous_option" | "consent" | "failed" | "aborted") | null;
+            /** Reason */
+            reason?: string | null;
+            /** Custom */
+            custom?: string | null;
+            /**
+             * Sensitive
+             * @default false
+             */
+            sensitive: boolean;
+            /**
+             * Can Replace
+             * @default false
+             */
+            can_replace: boolean;
+        };
+        /**
+         * AutofillRequest
+         * @description The user's explicit go-ahead to type approved answers into the open application.
+         */
+        AutofillRequest: {
+            /**
+             * Confirm
+             * @constant
+             */
+            confirm: true;
+            /** Only Keys */
+            only_keys?: string[] | null;
+            /**
+             * Overwrite Keys
+             * @default []
+             */
+            overwrite_keys: string[];
+        };
+        /**
+         * AutofillResult
+         * @description What was entered, and what was not. Never contains the answers themselves.
+         */
+        AutofillResult: {
+            /** Considered */
+            considered: number;
+            /** Filled */
+            filled: number;
+            /** Skipped */
+            skipped: number;
+            /** Fields */
+            fields: components["schemas"]["AutofillFieldResult"][];
+            /**
+             * Manual Review Required
+             * @default true
+             * @constant
+             */
+            manual_review_required: true;
+            /**
+             * Submitted
+             * @default false
+             * @constant
+             */
+            submitted: false;
         };
         /** BehavioralStory */
         BehavioralStory: {
@@ -243,6 +800,38 @@ export interface components {
             result: string;
             /** Skills Demonstrated */
             skills_demonstrated?: string[];
+        };
+        /** BuiltInCheck */
+        BuiltInCheck: {
+            /** Url */
+            url: string;
+            duplicate?: components["schemas"]["ExistingJob"] | null;
+        };
+        /** BuiltInImport */
+        BuiltInImport: {
+            /** Url */
+            url: string;
+            /** Company */
+            company: string;
+            /** Title */
+            title: string;
+            /** Location */
+            location?: string | null;
+            /** Workplace Type */
+            workplace_type?: ("onsite" | "hybrid" | "remote") | null;
+            /** Employment Type */
+            employment_type?: ("full_time" | "part_time" | "contract" | "temporary" | "internship") | null;
+            /** Salary Text */
+            salary_text?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Notes */
+            notes?: string | null;
+        };
+        /** BuiltInURLRequest */
+        BuiltInURLRequest: {
+            /** Url */
+            url: string;
         };
         /** CandidateProfile */
         CandidateProfile: {
@@ -276,6 +865,66 @@ export interface components {
             url: string | null;
             /** Review Flags */
             review_flags: components["schemas"]["ReviewFlag"][];
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+        };
+        /** DiscoveryBoardHealth */
+        DiscoveryBoardHealth: {
+            /** Board */
+            board: string;
+            /** Last Attempt At */
+            last_attempt_at?: string | null;
+            /** Last Success At */
+            last_success_at?: string | null;
+            /** Last Status */
+            last_status?: string | null;
+            /** Last Retrieved */
+            last_retrieved?: number | null;
+            /** Last Error */
+            last_error?: string | null;
+        };
+        /**
+         * DiscoveryBoardRun
+         * @description One board / site of a run.
+         */
+        DiscoveryBoardRun: {
+            /** Source */
+            source: string;
+            /** Board */
+            board: string;
+            /** Status */
+            status: string;
+            /** Started At */
+            started_at: string;
+            /** Finished At */
+            finished_at: string;
+            /** Retrieved */
+            retrieved: number;
+            /** Valid */
+            valid: number;
+            /** Malformed */
+            malformed: number;
+            /** Filtered Out */
+            filtered_out: number;
+            /** Added */
+            added: number;
+            /** Deduplicated */
+            deduplicated: number;
+            /** Error Summary */
+            error_summary?: string | null;
+        };
+        /**
+         * DiscoveryHealthResponse
+         * @description Each source's configuration and last real run. Dry runs are not recorded.
+         */
+        DiscoveryHealthResponse: {
+            /** Sources */
+            sources: components["schemas"]["DiscoverySourceHealth"][];
+            /** Config Error */
+            config_error?: string | null;
         };
         /** DiscoveryRunRequest */
         DiscoveryRunRequest: {
@@ -284,8 +933,16 @@ export interface components {
              * @default true
              */
             dry_run: boolean;
+            /**
+             * Source
+             * @default greenhouse
+             * @enum {string}
+             */
+            source: "greenhouse" | "lever" | "ashby" | "all";
             /** Board */
             board?: string | null;
+            /** Site */
+            site?: string | null;
         };
         /**
          * DiscoveryRunResponse
@@ -296,6 +953,32 @@ export interface components {
             dry_run: boolean;
             /** Boards */
             boards: string[];
+            /**
+             * Sources
+             * @default []
+             */
+            sources: string[];
+            /**
+             * Per Source
+             * @default {}
+             */
+            per_source: {
+                [key: string]: components["schemas"]["DiscoverySourceCounts"];
+            };
+            /**
+             * Per Board
+             * @default []
+             */
+            per_board: components["schemas"]["DiscoveryBoardRun"][];
+            /**
+             * Status
+             * @default success
+             */
+            status: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
             /** Boards Attempted */
             boards_attempted: number;
             /** Boards Succeeded */
@@ -330,6 +1013,85 @@ export interface components {
             errors: string[];
             /** Warnings */
             warnings: string[];
+        };
+        /**
+         * DiscoverySourceCounts
+         * @description One source's share of a run.
+         */
+        DiscoverySourceCounts: {
+            /** Boards Attempted */
+            boards_attempted: number;
+            /** Boards Succeeded */
+            boards_succeeded: number;
+            /** Jobs Listed */
+            jobs_listed: number;
+            /** Filtered Out */
+            filtered_out: number;
+            /** Duplicates Skipped */
+            duplicates_skipped: number;
+            /** Jobs Added */
+            jobs_added: number;
+            /** Errors */
+            errors: number;
+            /**
+             * Status
+             * @default success
+             */
+            status: string;
+            /**
+             * Configured
+             * @default true
+             */
+            configured: boolean;
+            /**
+             * Retrieved
+             * @default 0
+             */
+            retrieved: number;
+            /**
+             * Valid
+             * @default 0
+             */
+            valid: number;
+            /**
+             * Malformed
+             * @default 0
+             */
+            malformed: number;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Error Summary */
+            error_summary?: string | null;
+        };
+        /** DiscoverySourceHealth */
+        DiscoverySourceHealth: {
+            /** Source */
+            source: string;
+            /** Configured */
+            configured: boolean;
+            /** Published */
+            published: string;
+            /** Updated */
+            updated: string;
+            /** Closed */
+            closed: string;
+            /** Last Attempt At */
+            last_attempt_at?: string | null;
+            /** Last Success At */
+            last_success_at?: string | null;
+            /** Last Status */
+            last_status?: string | null;
+            /** Last Retrieved */
+            last_retrieved?: number | null;
+            /** Last Error */
+            last_error?: string | null;
+            /**
+             * Boards
+             * @default []
+             */
+            boards: components["schemas"]["DiscoveryBoardHealth"][];
         };
         /** Education */
         Education: {
@@ -369,6 +1131,99 @@ export interface components {
             accomplishments?: string[];
             /** Technologies */
             technologies?: string[];
+        };
+        /** ExistingJob */
+        ExistingJob: {
+            /** Id */
+            id: number;
+            /** Company */
+            company: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+        };
+        /** FieldOption */
+        FieldOption: {
+            /** Label */
+            label: string;
+            /** Value */
+            value?: string | null;
+        };
+        /**
+         * FieldValidation
+         * @description One field's result. A label and an explanation in words: never what is in the field.
+         */
+        FieldValidation: {
+            /** Field Key */
+            field_key: string;
+            /** Label */
+            label: string;
+            /** Field Type */
+            field_type: string;
+            /** Required */
+            required: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "verified" | "missing" | "mismatch" | "skipped" | "unsupported" | "needs_review" | "invalid";
+            /** Explanation */
+            explanation: string;
+        };
+        /** FinalReview */
+        FinalReview: {
+            /**
+             * Confidence
+             * @enum {string}
+             */
+            confidence: "likely" | "possible";
+            /** Signals */
+            signals: string[];
+        };
+        /** FormField */
+        FormField: {
+            /** Label */
+            label: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "text" | "email" | "phone" | "url" | "number" | "date" | "textarea" | "select" | "radio" | "checkbox" | "file" | "other";
+            /** Required */
+            required: boolean;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "standard" | "custom" | "eeo";
+            /** Id */
+            id?: string | null;
+            /** Name */
+            name?: string | null;
+            /**
+             * Options
+             * @default []
+             */
+            options: components["schemas"]["FieldOption"][];
+            /**
+             * Options Unavailable
+             * @default false
+             */
+            options_unavailable: boolean;
+            /**
+             * Multiple
+             * @default false
+             */
+            multiple: boolean;
+            /** Custom */
+            custom?: ("combobox" | "listbox") | null;
+            /** Placeholder */
+            placeholder?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Accept */
+            accept?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -504,6 +1359,17 @@ export interface components {
             /** Notes */
             notes?: string | null;
         };
+        /**
+         * MarkAppliedRequest
+         * @description The user's own confirmation that they submitted this application on the employer's website.
+         */
+        MarkAppliedRequest: {
+            /**
+             * Confirm
+             * @constant
+             */
+            confirm: true;
+        };
         /** MatchResult */
         MatchResult: {
             /** Job Id */
@@ -531,6 +1397,18 @@ export interface components {
             model: string;
             /** Scored At */
             scored_at: string;
+        };
+        /** NextControlInfo */
+        NextControlInfo: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "verified" | "missing" | "ambiguous" | "disabled" | "unverified" | "captcha" | "unknown";
+            /** Label */
+            label?: string | null;
+            /** Reason */
+            reason?: string | null;
         };
         /** OpenApplicationResponse */
         OpenApplicationResponse: {
@@ -588,6 +1466,13 @@ export interface components {
             /** Website Url */
             website_url?: string | null;
         };
+        /**
+         * PrepareAnswersRequest
+         * @description The inspection result (from ``POST /api/jobs/{id}/inspect-application``) to prepare answers for.
+         */
+        PrepareAnswersRequest: {
+            inspection: components["schemas"]["ApplicationInspection"];
+        };
         /** Project */
         Project: {
             /** Name */
@@ -623,11 +1508,151 @@ export interface components {
          * @enum {string}
          */
         QualificationStatus: "met" | "partial" | "missing" | "not_stated";
+        /** ReadinessCounts */
+        ReadinessCounts: {
+            /**
+             * Verified
+             * @default 0
+             */
+            verified: number;
+            /**
+             * Missing
+             * @default 0
+             */
+            missing: number;
+            /**
+             * Mismatch
+             * @default 0
+             */
+            mismatch: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /**
+             * Unsupported
+             * @default 0
+             */
+            unsupported: number;
+            /**
+             * Needs Review
+             * @default 0
+             */
+            needs_review: number;
+            /**
+             * Invalid
+             * @default 0
+             */
+            invalid: number;
+        };
+        /**
+         * ReadinessReport
+         * @description Whether the open application looks ready for the user's own review. Never contains an answer or a path.
+         */
+        ReadinessReport: {
+            /** Job Id */
+            job_id?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready_for_review" | "needs_attention" | "cannot_validate";
+            /** Reason */
+            reason?: string | null;
+            /** Message */
+            message: string;
+            /** Reinspection Required */
+            reinspection_required: boolean;
+            /** Validated At */
+            validated_at?: string | null;
+            /** Step Index */
+            step_index?: number | null;
+            /** Step Label */
+            step_label?: string | null;
+            /**
+             * @default {
+             *       "verified": 0,
+             *       "missing": 0,
+             *       "mismatch": 0,
+             *       "skipped": 0,
+             *       "unsupported": 0,
+             *       "needs_review": 0,
+             *       "invalid": 0
+             *     }
+             */
+            counts: components["schemas"]["ReadinessCounts"];
+            /**
+             * Fields
+             * @default []
+             */
+            fields: components["schemas"]["FieldValidation"][];
+            /**
+             * Page Errors
+             * @default 0
+             */
+            page_errors: number;
+            /**
+             * Required Unverified
+             * @default 0
+             */
+            required_unverified: number;
+            /**
+             * Notes
+             * @default []
+             */
+            notes: string[];
+            /**
+             * Read Only
+             * @default true
+             * @constant
+             */
+            read_only: true;
+            /**
+             * Submitted
+             * @default false
+             * @constant
+             */
+            submitted: false;
+            /**
+             * Submission Supported
+             * @default false
+             * @constant
+             */
+            submission_supported: false;
+            /**
+             * Manual Review Required
+             * @default true
+             * @constant
+             */
+            manual_review_required: true;
+        };
         /**
          * RecommendationCategory
          * @enum {string}
          */
         RecommendationCategory: "STRONG_MATCH" | "MATCH" | "MAYBE" | "POOR_MATCH";
+        /**
+         * ResumeInfo
+         * @description What the user is shown before uploading: the file's name, size and type. Never its path.
+         */
+        ResumeInfo: {
+            /** Name */
+            name: string;
+            /** Size */
+            size: number;
+            /** Mime Type */
+            mime_type: string;
+            /** Sha256 */
+            sha256: string;
+        };
+        /** ResumeProblem */
+        ResumeProblem: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
         /**
          * ReviewFlag
          * @enum {string}
@@ -677,6 +1702,117 @@ export interface components {
             /** Application Date */
             application_date?: string | null;
         };
+        /** UploadFieldInfo */
+        UploadFieldInfo: {
+            /** Answer Id */
+            answer_id: number;
+            /** Field Key */
+            field_key: string;
+            /** Label */
+            label: string;
+            /** Document */
+            document: string;
+            /** Required */
+            required: boolean;
+            /** Multiple */
+            multiple: boolean;
+            /** Accept */
+            accept: string | null;
+            /** Eligible */
+            eligible: boolean;
+            /** Code */
+            code?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * UploadPlan
+         * @description What the Upload card shows. Never contains a local path.
+         */
+        UploadPlan: {
+            resume: components["schemas"]["ResumeInfo"] | null;
+            resume_problem: components["schemas"]["ResumeProblem"] | null;
+            /** Max Resume Bytes */
+            max_resume_bytes: number;
+            /** Allowed Extensions */
+            allowed_extensions: string[];
+            /** Fields */
+            fields: components["schemas"]["UploadFieldInfo"][];
+            /**
+             * Submitted
+             * @default false
+             */
+            submitted: boolean;
+        };
+        /**
+         * UploadRequest
+         * @description The user's explicit go-ahead to upload the resume to one named field.
+         */
+        UploadRequest: {
+            /**
+             * Confirm
+             * @constant
+             */
+            confirm: true;
+            /** Field Key */
+            field_key: string;
+            /** File Name */
+            file_name: string;
+            /** File Size */
+            file_size: number;
+            /** File Sha256 */
+            file_sha256: string;
+            /**
+             * Replace Existing
+             * @default false
+             */
+            replace_existing: boolean;
+        };
+        /**
+         * UploadResult
+         * @description What happened to one upload. Never contains a path or any file content.
+         */
+        UploadResult: {
+            /** Field Key */
+            field_key: string;
+            /** Label */
+            label: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "uploaded" | "unconfirmed" | "skipped";
+            /** Code */
+            code?: ("field_missing" | "ambiguous" | "changed" | "not_resume_field" | "accept_mismatch" | "not_uploadable" | "existing_attachment" | "navigated" | "unconfirmed" | "failed") | null;
+            /** Reason */
+            reason?: string | null;
+            /** File Name */
+            file_name: string;
+            /** File Size */
+            file_size: number;
+            /**
+             * Replaced
+             * @default false
+             */
+            replaced: boolean;
+            /**
+             * Can Replace
+             * @default false
+             */
+            can_replace: boolean;
+            /**
+             * Manual Review Required
+             * @default true
+             * @constant
+             */
+            manual_review_required: true;
+            /**
+             * Submitted
+             * @default false
+             * @constant
+             */
+            submitted: false;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -695,6 +1831,128 @@ export interface components {
          * @enum {string}
          */
         WorkArrangement: "remote" | "hybrid" | "onsite";
+        /**
+         * WorkflowStatus
+         * @description Where an application is, for the dashboard. Never contains an answer.
+         */
+        WorkflowStatus: {
+            /** Job Id */
+            job_id?: number | null;
+            /** Application Url */
+            application_url: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_started" | "in_progress" | "inspect_needed" | "awaiting_review" | "manual_intervention";
+            /** Reason */
+            reason?: ("not_inspected" | "stale" | "tab_closed" | "browser_closed" | "tab_changed" | "page_moved" | "after_navigation" | "captcha" | "sign_in" | "external_redirect" | "no_form" | "loop" | "repeated_step" | "max_steps" | "no_next_control" | "ambiguous_next_control" | "no_progress" | "unexpected_popup" | "click_failed") | null;
+            /** Message */
+            message: string;
+            /** Current Url */
+            current_url?: string | null;
+            current_step?: components["schemas"]["WorkflowStep"] | null;
+            /**
+             * Steps
+             * @default []
+             */
+            steps: components["schemas"]["WorkflowStep"][];
+            /**
+             * Current Inspected
+             * @default false
+             */
+            current_inspected: boolean;
+            /** Inspected At */
+            inspected_at?: string | null;
+            final_review?: components["schemas"]["FinalReview"] | null;
+            next_control?: components["schemas"]["NextControlInfo"] | null;
+            /**
+             * Can Advance
+             * @default false
+             */
+            can_advance: boolean;
+            /**
+             * Advance Blockers
+             * @default []
+             */
+            advance_blockers: string[];
+            /**
+             * Pending Answers
+             * @default []
+             */
+            pending_answers: string[];
+            /**
+             * Pending Uploads
+             * @default []
+             */
+            pending_uploads: string[];
+            /**
+             * Resume Uploaded
+             * @default false
+             */
+            resume_uploaded: boolean;
+            /**
+             * Notes
+             * @default []
+             */
+            notes: string[];
+            /**
+             * Submitted
+             * @default false
+             * @constant
+             */
+            submitted: false;
+            /**
+             * Submission Supported
+             * @default false
+             * @constant
+             */
+            submission_supported: false;
+            /**
+             * Manual Review Required
+             * @default true
+             * @constant
+             */
+            manual_review_required: true;
+        };
+        /** WorkflowStep */
+        WorkflowStep: {
+            /** Index */
+            index: number;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Label */
+            label: string;
+            /** Page Url */
+            page_url: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "current" | "completed" | "skipped" | "final_review";
+            /** Field Count */
+            field_count: number;
+            /** Required Count */
+            required_count: number;
+            /** Answers Filled */
+            answers_filled: number;
+            /** Answers Skipped */
+            answers_skipped: number;
+            /**
+             * Resume
+             * @enum {string}
+             */
+            resume: "none" | "uploaded" | "unconfirmed" | "already_attached";
+            /** Required Unfilled */
+            required_unfilled: number;
+            /**
+             * Entered
+             * @enum {string}
+             */
+            entered: "start" | "app" | "manual";
+            /** Attention */
+            attention: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -941,6 +2199,41 @@ export interface operations {
             };
         };
     };
+    mark_applied_api_jobs__job_id__mark_applied_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkAppliedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     match_history_api_jobs__job_id__matches_get: {
         parameters: {
             query?: never;
@@ -990,6 +2283,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatchResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_api_import_builtin_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuiltInURLRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuiltInCheck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_job_api_import_builtin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuiltInImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDetail"];
                 };
             };
             /** @description Validation Error */
@@ -1142,6 +2501,26 @@ export interface operations {
             };
         };
     };
+    discovery_health_api_discovery_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveryHealthResponse"];
+                };
+            };
+        };
+    };
     open_application_api_jobs__job_id__open_application_post: {
         parameters: {
             query?: never;
@@ -1160,6 +2539,398 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OpenApplicationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspect_application_api_jobs__job_id__inspect_application_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationInspection"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    autofill_application_api_jobs__job_id__autofill_application_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutofillRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutofillResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_application_answers_api_jobs__job_id__application_answers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationReview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_application_answers_api_jobs__job_id__application_answers_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prepare_application_answers_api_jobs__job_id__application_answers_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepareAnswersRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationReview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_application_answer_api_jobs__job_id__application_answers__answer_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+                answer_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationAnswer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_application_answer_api_jobs__job_id__application_answers__answer_id__generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+                answer_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationAnswer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_upload_plan_api_jobs__job_id__upload_plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadPlan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_resume_api_jobs__job_id__upload_resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_application_workflow_api_jobs__job_id__application_workflow_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    advance_application_api_jobs__job_id__application_workflow_advance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvanceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvanceResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    validate_application_api_jobs__job_id__validate_application_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessReport"];
                 };
             };
             /** @description Validation Error */

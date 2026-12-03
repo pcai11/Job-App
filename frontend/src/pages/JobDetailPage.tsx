@@ -6,6 +6,7 @@ import {
   Pencil,
   Play,
   RefreshCw,
+  ScanSearch,
   Trash2,
 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -19,16 +20,25 @@ import {
   useJob,
   useJobMatches,
   queryKeys,
+  useInspectApplication,
   useOpenApplication,
   useRunMatch,
   useUpdateStatus,
 } from '@/api/queries'
-import type { JobDetail as JobDetailData } from '@/api/types'
+import type { ApplicationInspection, JobDetail as JobDetailData } from '@/api/types'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { EmptyState } from '@/components/common/EmptyState'
 import { ErrorState } from '@/components/common/ErrorState'
 import { LoadingState } from '@/components/common/LoadingState'
 import { PageHeader } from '@/components/common/PageHeader'
+import { ApplicationAnswersCard } from '@/components/jobs/ApplicationAnswersCard'
+import { ApplicationInspectionCard } from '@/components/jobs/ApplicationInspectionCard'
+import { AutofillCard } from '@/components/jobs/AutofillCard'
+import { FinalReviewCard } from '@/components/jobs/FinalReviewCard'
+import { MarkAppliedCard } from '@/components/jobs/MarkAppliedCard'
+import { ReadinessCard } from '@/components/jobs/ReadinessCard'
+import { UploadCard } from '@/components/jobs/UploadCard'
+import { WorkflowCard } from '@/components/jobs/WorkflowCard'
 import { JobFormDialog } from '@/components/jobs/JobFormDialog'
 import { MatchAnalysis } from '@/components/jobs/MatchAnalysis'
 import { MatchHistory } from '@/components/jobs/MatchHistory'
@@ -37,6 +47,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatCalendarDate, formatDateTime, safeHttpUrl } from '@/lib/format'
+import { hasApplied } from '@/lib/jobs'
 
 function BackLink() {
   return (
@@ -127,13 +138,17 @@ function JobDetail({ id }: { id: number }) {
   const updateStatus = useUpdateStatus()
   const runMatch = useRunMatch()
   const openApplication = useOpenApplication()
+  const inspectApplication = useInspectApplication()
   const deleteJob = useDeleteJob()
 
   const queryClient = useQueryClient()
 
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [markAppliedOpen, setMarkAppliedOpen] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState(0)
+  // The latest reading of the application page: from the Inspect button, or from moving to the next step.
+  const [inspection, setInspection] = useState<ApplicationInspection | undefined>()
 
   // After a delete, drop this job's cached queries only once the page has
   // unmounted; removing them while mounted would make them refetch and 404.
@@ -143,6 +158,7 @@ function JobDetail({ id }: { id: number }) {
       if (!deletedRef.current) return
       queryClient.removeQueries({ queryKey: queryKeys.job(id) })
       queryClient.removeQueries({ queryKey: queryKeys.matches(id) })
+      queryClient.removeQueries({ queryKey: queryKeys.answers(id) })
     },
     [queryClient, id],
   )
@@ -184,6 +200,11 @@ function JobDetail({ id }: { id: number }) {
     ? 'This job’s URL isn’t a web address that can be opened. Edit the job to fix it.'
     : 'This job has no application URL. Edit the job to add one.'
 
+  const handleInspect = () => {
+    setInspection(undefined)
+    inspectApplication.mutate(id, { onSuccess: setInspection })
+  }
+
   const handleRunMatch = () =>
     runMatch.mutate(id, { onSuccess: () => setSelectedIndex(0) })
 
@@ -205,7 +226,12 @@ function JobDetail({ id }: { id: number }) {
           <>
             <StatusSelect
               value={job.status}
-              onChange={(status) => updateStatus.mutate({ id, update: { status } })}
+              onChange={(status) =>
+                // Choosing "Applied" is the same claim as Mark as Applied, so it asks for the same confirmation.
+                status === 'APPLIED' && !hasApplied(job)
+                  ? setMarkAppliedOpen(true)
+                  : updateStatus.mutate({ id, update: { status } })
+              }
               disabled={updateStatus.isPending}
               className="w-full sm:w-48"
             />
@@ -231,6 +257,23 @@ function JobDetail({ id }: { id: number }) {
                 <ExternalLink data-icon="inline-start" />
               )}
               {openApplication.isPending ? 'Opening…' : 'Open Application'}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={handleInspect}
+              disabled={!canOpenApplication || inspectApplication.isPending}
+              title={
+                canOpenApplication
+                  ? 'Read the application form’s fields and questions (read-only)'
+                  : noApplicationUrlReason
+              }
+            >
+              {inspectApplication.isPending ? (
+                <LoaderCircle className="animate-spin" data-icon="inline-start" />
+              ) : (
+                <ScanSearch data-icon="inline-start" />
+              )}
+              {inspectApplication.isPending ? 'Inspecting…' : 'Inspect Application'}
             </Button>
             <Button variant="outline" onClick={() => setEditOpen(true)}>
               <Pencil data-icon="inline-start" />
@@ -302,6 +345,42 @@ function JobDetail({ id }: { id: number }) {
         </div>
 
         <div className="space-y-6 lg:col-span-2 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+          <WorkflowCard
+            jobId={id}
+            enabled={canOpenApplication}
+            inspecting={inspectApplication.isPending}
+            onInspect={handleInspect}
+            onAdvanced={(next) => setInspection(next ?? undefined)}
+          />
+          {(inspection || !inspectApplication.isIdle) && (
+            <ApplicationInspectionCard
+              isPending={inspectApplication.isPending}
+              error={inspectApplication.error}
+              data={inspection}
+            />
+          )}
+          <ApplicationAnswersCard jobId={id} inspection={inspection} />
+          <AutofillCard jobId={id} inspection={inspection} />
+          <UploadCard jobId={id} inspection={inspection} />
+          <ReadinessCard
+            jobId={id}
+            enabled={canOpenApplication}
+            inspection={inspection}
+            inspecting={inspectApplication.isPending}
+            onInspect={handleInspect}
+          />
+          <FinalReviewCard
+            jobId={id}
+            company={job.company}
+            title={job.title}
+            url={job.url ?? null}
+            enabled={canOpenApplication}
+            inspecting={inspectApplication.isPending}
+            opening={openApplication.isPending}
+            onInspect={handleInspect}
+            onOpen={() => openApplication.mutate(id)}
+          />
+          <MarkAppliedCard jobId={id} job={job} open={markAppliedOpen} onOpenChange={setMarkAppliedOpen} />
           {match ? (
             <MatchAnalysis match={match} />
           ) : (

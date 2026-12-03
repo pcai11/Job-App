@@ -248,7 +248,7 @@ def test_response_carries_every_counter_and_the_details(api: Api) -> None:
     assert any("acme/6" in error for error in data["errors"])
     assert "listed more than once" in data["warnings"][0]
     by_title = {job["title"]: job for job in data["added"]}
-    assert set(by_title["Software Engineer"]) == {"job_id", "company", "title", "url", "review_flags"}
+    assert set(by_title["Software Engineer"]) == {"job_id", "company", "title", "url", "review_flags", "source"}
     assert [job["review_flags"] for job in data["added"]] == [[], ["location_unconfirmed"]]
 
 
@@ -258,7 +258,7 @@ def test_response_fields_mirror_the_service_summary(api: Api) -> None:
     data = api.post({"board": "acme"}).json()
 
     summary_fields = {field.name for field in dataclasses.fields(DiscoverySummary)}
-    assert set(data) == summary_fields | {"boards"}  # nothing dropped, nothing invented
+    assert set(data) == summary_fields | {"boards", "sources"}  # nothing dropped, nothing invented
 
 
 def test_response_has_no_descriptions_or_secrets(api: Api) -> None:

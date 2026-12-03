@@ -44,6 +44,8 @@ def _isolated_environment(directory: Path) -> dict[str, str]:
         "JOB_AGENT_PREFERENCES": str(directory / "preferences.json"),
         "JOB_AGENT_DISCOVERY": str(directory / "discovery.json"),
         "JOB_AGENT_BROWSER_PROFILE": str(directory / "browser-profile"),
+        # Deliberately not the real resume folder: a test that needs a resume must create one.
+        "JOB_AGENT_DOCUMENT_DIRS": str(directory / "documents"),
     }
 
 
@@ -92,6 +94,23 @@ def forbid_real_data(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(profile, "_load_model", guarded_load)
     monkeypatch.setattr(profile, "save_model", guarded_save)
     monkeypatch.setattr(config_router, "save_model", guarded_save)
+
+
+@pytest.fixture(autouse=True)
+def forbid_real_documents(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may read the real resume folder (``resume/``) or anything in it."""
+    import src.documents as documents
+
+    real_folder = (ROOT / "resume").resolve()
+    original_read = documents._read_bytes
+
+    def guarded_read(path: str, limit: int) -> bytes:
+        resolved = Path(path).resolve()
+        if resolved == real_folder or real_folder in resolved.parents:
+            raise AssertionError(f"Test attempted to read the real resume folder: {path}")
+        return original_read(path, limit)
+
+    monkeypatch.setattr(documents, "_read_bytes", guarded_read)
 
 
 @pytest.fixture(autouse=True)

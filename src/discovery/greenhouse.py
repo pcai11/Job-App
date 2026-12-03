@@ -18,7 +18,6 @@ from __future__ import annotations
 import html
 import logging
 import re
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from typing import Any
@@ -33,8 +32,11 @@ from src.discovery.filters import (
     parse_salary_text,
 )
 from src.discovery.models import (
+    BoardListing,
     DiscoveredJob,
     JobListing,
+    SourceError,
+    SourceNotFoundError,
     format_salary,
     location_text,
 )
@@ -49,20 +51,12 @@ logger = logging.getLogger(__name__)
 _BOARD_TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
-class GreenhouseError(Exception):
+class GreenhouseError(SourceError):
     """A request failed or returned something unusable."""
 
 
-class NotFoundError(GreenhouseError):
+class NotFoundError(GreenhouseError, SourceNotFoundError):
     """HTTP 404. Greenhouse answers the same way for an unknown board and an unknown job."""
-
-
-@dataclass(frozen=True)
-class BoardListing:
-    board_token: str
-    jobs: tuple[JobListing, ...]
-    #: Entries in the response that were too malformed to use (dropped individually).
-    skipped: int = 0
 
 
 # ------------------------------------------------------------------ value helpers
@@ -311,6 +305,12 @@ def parse_job(board_token: str, raw: object) -> DiscoveredJob:
 
 class GreenhouseClient:
     """Fetches job boards and jobs. Pass ``client`` to inject a transport in tests."""
+
+    #: How the discovery service names this source (saved as the job's ``source``) and its boards.
+    source = SOURCE
+    label = "Greenhouse"
+    unit = "board"
+    token_name = "board token"
 
     def __init__(
         self,

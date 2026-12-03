@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 from openai import OpenAI, OpenAIError
 from rich.console import Console
 from rich.panel import Panel
+from rich import box
 from rich.table import Table
 from rich.text import Text
 
@@ -25,7 +26,16 @@ from src.browser.session import (
     normalize_start_url,
 )
 from src.discovery.greenhouse import GreenhouseClient
-from src.discovery.runner import MissingDiscoveryConfigError, resolve_boards, run_discovery
+from src.discovery.ashby import AshbyClient
+from src.discovery.lever import LeverClient
+from src.discovery.runner import (
+    MissingDiscoveryConfigError,
+    resolve_ashby_boards,
+    resolve_boards,
+    resolve_sites,
+    run_discovery,
+    run_discovery_sources,
+)
 from src.discovery.service import DiscoverySummary
 from src.job_service import JobService
 from src.matcher import MatchResponseError, OpenAIJobMatcher
@@ -36,7 +46,7 @@ from src.models import (
     JobUpdate,
     MatchResult,
 )
-from src.profile import ConfigurationError, load_preferences, load_profile
+from src.profile import ConfigurationError, load_discovery_config, load_preferences, load_profile
 from src.storage import (
     DuplicateJobError,
     InvalidJobURLError,
@@ -392,12 +402,60 @@ def _discovery_boards(board: str | None) -> tuple[list[str], str]:
         _abort(str(exc))
 
 
+def _discovery_sites(site: str | None) -> tuple[list[str], str]:
+    """The Lever sites to check, and a label for where they came from."""
+    try:
+        return resolve_sites(site, _discovery_path())
+    except MissingDiscoveryConfigError as exc:
+        _abort(
+            f"No discovery configuration found at {exc.path}.\n"
+            "Create it from config/discovery.example.json and list your Lever sites under "
+            '"lever": {"sites": [...]}, or try one without a config file: '
+            "python -m src.main discover --source lever --site <name>"
+        )
+    except ConfigurationError as exc:
+        _abort(str(exc))
+
+
+def _discovery_ashby_boards(board: str | None) -> tuple[list[str], str]:
+    """The Ashby job boards to check, and a label for where they came from."""
+    try:
+        return resolve_ashby_boards(board, _discovery_path())
+    except MissingDiscoveryConfigError as exc:
+        _abort(
+            f"No discovery configuration found at {exc.path}.\n"
+            "Create it from config/discovery.example.json and list your Ashby boards under "
+            '"ashby": {"boards": [...]}, or try one without a config file: '
+            "python -m src.main discover --source ashby --board <name>"
+        )
+    except ConfigurationError as exc:
+        _abort(str(exc))
+
+
+def _configured_lists() -> tuple[list[str], list[str], list[str]]:
+    """Every configured Greenhouse board, Lever site and Ashby board (for ``--source all``)."""
+    path = _discovery_path()
+    if not path.is_file():
+        _abort(f"No discovery configuration found at {path}. Create it from config/discovery.example.json.")
+    try:
+        config = load_discovery_config(path)
+    except ConfigurationError as exc:
+        _abort(str(exc))
+    if not config.greenhouse.boards and not config.lever.sites and not config.ashby.boards:
+        _abort(f"No Greenhouse boards, Lever sites or Ashby boards are listed in {path}.")
+    return config.greenhouse.boards, config.lever.sites, config.ashby.boards
+
+
 def _print_lines(heading: str, style: str, lines: list[str]) -> None:
     if not lines:
         return
     console.print(f"[{style}]{heading} ({len(lines)})[/{style}]")
     for line in lines:
         console.print(Text(f"  • {line}"), soft_wrap=True)  # Text: never parsed as markup
+
+
+_STATUS_LABELS = {"success": "success", "partial_success": "partial success", "failed": "FAILED", "skipped": "skipped"}
+_STATUS_STYLES = {"success": "green", "partial_success": "yellow", "failed": "bold red", "skipped": "dim"}
 
 
 def _render_discovery(summary: DiscoverySummary) -> None:
@@ -423,6 +481,32 @@ def _render_discovery(summary: DiscoverySummary) -> None:
         table.add_row(label, str(value))
     console.print(table)
 
+    if len(summary.per_source) > 1 or any(part.status != "success" for part in summary.per_source.values()):
+        by_source = Table(title=f"By source (run: {_STATUS_LABELS[summary.status]})", box=box.SIMPLE_HEAD, pad_edge=False)
+        by_source.add_column("Source", no_wrap=True)
+        by_source.add_column("Status", no_wrap=True)
+        # found = what the source returned; bad = the part of it that was malformed; the rest are of the valid ones
+        for column in ("Found", "Bad", "Filtered", "Dupes", "Added"):
+            by_source.add_column(column, justify="right", no_wrap=True)
+        for name, part in sorted(summary.per_source.items()):
+            if not part.configured:
+                by_source.add_row(name, Text("not configured", style="dim"), *("-",) * 5)
+                continue
+            by_source.add_row(
+                name,
+                Text(_STATUS_LABELS[part.status], style=_STATUS_STYLES[part.status]),
+                *(str(value) for value in (part.retrieved, part.malformed, part.filtered_out,
+                                           part.duplicates_skipped, part.jobs_added)),
+            )  # fmt: skip
+        console.print(by_source)
+    for board in summary.per_board:
+        if board.status != "success":
+            console.print(
+                Text(f"  ! {board.source}/{board.board}: {_STATUS_LABELS[board.status]}"
+                     f"{' - ' + board.error_summary if board.error_summary else ''}", style=_STATUS_STYLES[board.status]),
+                soft_wrap=True,
+            )  # fmt: skip
+
     if summary.prefilter_reasons:
         reasons = ", ".join(
             f"{reason.replace('_', ' ')} {count}"
@@ -433,12 +517,14 @@ def _render_discovery(summary: DiscoverySummary) -> None:
     if summary.added:
         added = Table(title="Would be added" if summary.dry_run else "Added for review")
         added.add_column("ID", justify="right")
+        added.add_column("Source")
         added.add_column("Company")
         added.add_column("Title")
         added.add_column("Review")
         for job in summary.added[:MAX_ADDED_ROWS_SHOWN]:
             added.add_row(
                 str(job.job_id) if job.job_id is not None else "-",
+                job.source,
                 job.company,
                 job.title,
                 ", ".join(flag.value.replace("_", " ") for flag in job.review_flags),
@@ -469,29 +555,81 @@ def discover(
     board: str | None = typer.Option(
         None,
         "--board",
-        help="Check only this Greenhouse board token (config/discovery.json is not needed).",
+        help="Check only this Greenhouse board token, or with --source ashby this Ashby job board (config/discovery.json is not needed).",
+    ),
+    source: str = typer.Option(
+        "greenhouse",
+        "--source",
+        help="Where to look: greenhouse (the default), lever, ashby, or all (every configured source).",
+    ),
+    site: str | None = typer.Option(
+        None,
+        "--site",
+        help="With --source lever: check only this Lever site name (config/discovery.json is not needed).",
     ),
 ) -> None:
-    """Find software engineering jobs on Greenhouse boards and save them for review."""
+    """Find software engineering jobs on Greenhouse boards, Lever sites and/or Ashby boards and save them for review."""
+    source = source.strip().lower()
+    if source not in ("greenhouse", "lever", "ashby", "all"):
+        _abort("--source must be greenhouse, lever, ashby or all.")
+    if source == "all" and (board is not None or site is not None):
+        _abort("--board and --site narrow one source; leave them out with --source all.")
+    if source == "lever" and board is not None:
+        _abort("--board is a Greenhouse option; use --site with --source lever.")
+    if source in ("greenhouse", "ashby") and site is not None:
+        _abort("--site is a Lever option; use --board for Greenhouse or Ashby.")
     try:
         preferences = load_preferences(_preferences_path())
     except ConfigurationError as exc:
         _abort(str(exc))
-    boards, origin = _discovery_boards(board)
+
+    boards: list[str] = []
+    sites: list[str] = []
+    ashby_boards: list[str] = []
+    if source == "all":
+        boards, sites, ashby_boards = _configured_lists()
+        origin = str(_discovery_path())
+    elif source == "lever":
+        sites, origin = _discovery_sites(site)
+    elif source == "ashby":
+        ashby_boards, origin = _discovery_ashby_boards(board)
+    else:
+        boards, origin = _discovery_boards(board)
     database = _configured_path("JOB_AGENT_DATABASE", "data/jobs.db")
 
     note = " (read-only snapshot; the file itself is not touched)" if dry_run else ""
     console.print(Text(f"Database: {database}{note}"), soft_wrap=True)
-    console.print(Text(f"Boards: {len(boards)} from {origin}"), soft_wrap=True)
+    if boards:
+        console.print(Text(f"{'Boards' if source == 'greenhouse' else 'Greenhouse boards'}: {len(boards)} from {origin}"), soft_wrap=True)
+    if sites:
+        console.print(Text(f"Lever sites: {len(sites)} from {origin}"), soft_wrap=True)
+    if ashby_boards:
+        console.print(Text(f"Ashby boards: {len(ashby_boards)} from {origin}"), soft_wrap=True)
 
     try:
-        with GreenhouseClient() as client:
-            with console.status(f"Checking {len(boards)} Greenhouse board(s)..."):
-                summary = run_discovery(database, preferences, boards, client, dry_run=dry_run)
+        with GreenhouseClient() as greenhouse, LeverClient() as lever, AshbyClient() as ashby:
+            with console.status(f"Checking {len(boards) + len(sites) + len(ashby_boards)} board(s) and site(s)..."):
+                if source == "greenhouse":
+                    summary = run_discovery(database, preferences, boards, greenhouse, dry_run=dry_run)
+                elif source == "lever":
+                    summary = run_discovery(database, preferences, sites, lever, dry_run=dry_run)
+                elif source == "ashby":
+                    summary = run_discovery(database, preferences, ashby_boards, ashby, dry_run=dry_run)
+                else:
+                    everything = (("greenhouse", greenhouse, boards), ("lever", lever, sites), ("ashby", ashby, ashby_boards))
+                    summary = run_discovery_sources(
+                        database,
+                        preferences,
+                        [(client, tokens) for _, client, tokens in everything if tokens],
+                        dry_run=dry_run,
+                        not_configured=[name for name, _, tokens in everything if not tokens],
+                    )
     except Exception as exc:  # the CLI boundary: report cleanly instead of a traceback
         _abort(f"Discovery failed unexpectedly ({type(exc).__name__}): {exc}")
 
     _render_discovery(summary)
+    if any(part.status == "failed" for part in summary.per_source.values()):
+        raise typer.Exit(1)  # a requested source could not be checked at all (the others' results are shown above)
     if summary.boards_attempted and not summary.boards_succeeded:
         raise typer.Exit(1)  # nothing could be checked at all
 

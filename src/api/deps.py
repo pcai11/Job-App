@@ -12,8 +12,13 @@ from typing import Protocol
 from fastapi import Depends
 from openai import OpenAI
 
+from src.answer_generation import OpenAIAnswerGenerator
+from src.application_answers import GeneratedAnswer
+from src.browser.inspection import FormField
 from src.browser.manager import BrowserManager
+from src.discovery.ashby import AshbyClient
 from src.discovery.greenhouse import GreenhouseClient
+from src.discovery.lever import LeverClient
 from src.job_service import JobService
 from src.matcher import OpenAIJobMatcher
 from src.models import CandidateProfile, JobPreferences, JobRecord, MatchResult
@@ -33,6 +38,12 @@ class MissingAPIKeyError(Exception):
     """Raised when scoring is requested without an OpenAI API key."""
 
 
+class AnswerGeneratorProtocol(Protocol):
+    def generate(
+        self, field: FormField, job: JobRecord, profile: CandidateProfile
+    ) -> GeneratedAnswer: ...
+
+
 def _path(variable: str, default: str) -> Path:
     return Path(os.environ.get(variable, default))
 
@@ -47,6 +58,12 @@ def preferences_path() -> Path:
 
 def discovery_path() -> Path:
     return _path("JOB_AGENT_DISCOVERY", "config/discovery.json")
+
+
+def allowed_document_dirs() -> list[Path]:
+    """The folders a resume may be uploaded from (``JOB_AGENT_DOCUMENT_DIRS``, separated like PATH)."""
+    configured = os.environ.get("JOB_AGENT_DOCUMENT_DIRS", "resume")
+    return [Path(part) for part in configured.split(os.pathsep) if part.strip()]
 
 
 def database_path() -> Path:
@@ -85,9 +102,35 @@ def get_matcher() -> Generator[JobMatcher, None, None]:
         client.close()
 
 
+def get_answer_generator() -> Generator[AnswerGeneratorProtocol, None, None]:
+    """The optional AI answer writer; tests override this with a fake. Needs OPENAI_API_KEY."""
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        raise MissingAPIKeyError(
+            "Set OPENAI_API_KEY in .env or the environment before asking for AI suggestions."
+        )
+    client = OpenAI(api_key=api_key)
+    try:
+        yield OpenAIAnswerGenerator(client, os.environ.get("OPENAI_MODEL", "gpt-4o-mini"))
+    finally:
+        client.close()
+
+
 def get_greenhouse_client() -> Generator[GreenhouseClient, None, None]:
     """A Greenhouse client per request; tests override this with a fake transport."""
     with GreenhouseClient() as client:
+        yield client
+
+
+def get_ashby_client() -> Generator[AshbyClient, None, None]:
+    """An Ashby client per request; tests override this with a fake transport."""
+    with AshbyClient() as client:
+        yield client
+
+
+def get_lever_client() -> Generator[LeverClient, None, None]:
+    """A Lever client per request; tests override this with a fake transport."""
+    with LeverClient() as client:
         yield client
 
 
